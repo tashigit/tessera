@@ -1,0 +1,17 @@
+[package]
+name = "drone_peer"
+version = "0.1.0"
+edition = "2021"
+description = "A drone's seat in the search and rescue committee: links tashi-vertex directly, with no ROS and no Tessera, and passes records to and from the drone's own process over its standard input and output."
+license = "BUSL-1.1"
+
+[[bin]]
+name = "drone_peer"
+path = "src/main.rs"
+
+[dependencies]
+# The same pinned version vertex_core uses. The drones and the ground robots
+# must link one engine protocol version or they cannot form a committee.
+# Deliberately `=`, not `^`.
+tashi-vertex = "=0.16.0-rc3"
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util", "io-std"] }

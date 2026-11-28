@@ -1,0 +1,14 @@
+{
+ "footprint": [
+  16.8,
+  15.75
+ ],
+ "frame": "origin at the outer south-west corner, x east, y north, z up, metres",
+ "sector_size": 3.0,
+ "staging": [
+  5.45,
+  -7.0,
+  11.45,
+  -3.0
+ ]
+}

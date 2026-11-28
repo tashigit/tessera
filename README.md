@@ -16,12 +16,15 @@ implementation.
 (servable with GitHub Pages): concepts and protocol design, building on the
 `vertex_fleet` API, crate-level embedding, porting a broker-based fleet, and
 running a mixed fleet where only half the peers are ROS 2 nodes.
-Consumers start at [`CONSUMING.md`](CONSUMING.md). Three worked examples ship
+Consumers start at [`CONSUMING.md`](CONSUMING.md). Four worked examples ship
 in the repo: the [route-exploration simulation](vertex_ros2/test/simulation/),
-the [arena-exploration port](vertex_ros2/test/simulation_arena/), and the
+the [arena-exploration port](vertex_ros2/test/simulation_arena/), the
 [air/ground survey-and-sweep](vertex_ros2/test/simulation_airground/), where
 two ROS 2 robots and two native-Rust drones share one committee with no ROS on
-the drone side at all.
+the drone side at all, and an indoor
+[search and rescue](vertex_ros2/test/simulation_sar/) in a three-floor
+building, where six drones and two ground robots share an 8-peer committee
+(a first version: motion and sensing are stand-ins).
 
 ---
 
@@ -90,7 +93,7 @@ The **ROS-level** equivalents (3 `vertex_node` processes, no-publish-in-Inactive
 10-min soak) live in `vertex_ros2/test/` as `launch_test`s for CI on Jazzy and
 Humble (`docker/` + `docker-compose.yml` run them on any machine, incl. Apple
 Silicon; `docker-compose.humble.yml` layered on top selects Humble).
-The application layer on top is covered by the three simulation suites
+The application layer on top is covered by the four simulation suites
 (`vertex_ros2/test/simulation*/`), which CI also runs headless on every push.
 
 **Miri** (design §7 "Miri'd in CI"): Miri cannot execute the `libtashi-vertex`

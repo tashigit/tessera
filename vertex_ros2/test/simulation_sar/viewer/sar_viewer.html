@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulation 4: search and rescue</title>
+<!--
+  Live view of the search and rescue simulation: the floor plans in 2D, and
+  the map the drones build as they search in 3D. No build step. Open this
+  file in a browser while the container side is running:
+
+      docker compose run --rm --service-ports sim simsar
+
+  It reads four topics over rosbridge (ws://localhost:9090):
+    /sar/world   agents, victims and fire, from the world node
+    /sar/fold    each agent's folded consensus state, once a second
+    /sar/digest  a digest of each agent's state after every event
+    /sar/map     the cells of the team's map, from one agent
+  The floor plans come from plaza_plan.js, generated with the world. The 3D
+  tab uses none of them: it draws only what the drones have reported.
+-->
+<style>
+  :root {
+    --bg: #101214; --panel: #181b1e; --line: #2a2f34; --text: #d8dde2; --dim: #8a939c;
+    --accent: #f2a23a; --ok: #58b368; --bad: #e0503c;
+    --vendor-a: #4aa3ff; --vendor-b: #5fd27a; --robot: #f2a23a; --victim: #ff3fa4;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; gap: 24px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .stat { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--dim); }
+  header .stat b { color: var(--text); font-weight: 600; }
+  #conn { margin-left: auto; font-family: var(--mono); }
+  nav { display: flex; }
+  nav button { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 2px; padding: 3px 12px; cursor: pointer; }
+  nav button + button { border-left: 0; }
+  nav button[aria-pressed="true"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+  nav button:focus-visible, #gl:focus-visible, #map3d input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  #map3d { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 8px; }
+  #stage { position: relative; height: min(72vh, 760px); min-height: 360px; overflow: hidden; }
+  #gl { width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  #labels span { position: absolute; font: 11px var(--mono); color: #fff; background: rgba(11,13,14,.78); padding: 0 4px; white-space: nowrap; transform: translate(8px, -50%); }
+  #nogl { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); padding: 24px; text-align: center; }
+  #controls { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; padding-top: 8px; font-size: 12px; color: var(--dim); }
+  #controls label { display: flex; gap: 8px; align-items: center; }
+  #controls output { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text); min-width: 3.5em; }
+  #controls input { accent-color: var(--accent); }
+  [hidden] { display: none !important; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px 16px; }
+  #floors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .floor { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 8px; }
+  .floor h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
+  .floor h2 span { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--dim); font-weight: 400; }
+  canvas { width: 100%; display: block; background: #0b0d0e; }
+  aside section { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; margin-bottom: 12px; }
+  aside h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12px; }
+  td { padding: 2px 4px 2px 0; vertical-align: top; }
+  td.id { font-weight: 600; white-space: nowrap; }
+  .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); } .accent { color: var(--accent); }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); padding: 0 16px 14px; }
+  #legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } #floors { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Search and rescue, Plaza Hotel east wing</h1>
+  <nav aria-label="View">
+    <button type="button" data-view="plan" aria-pressed="true">Plan</button>
+    <button type="button" data-view="map" aria-pressed="false">3D map</button>
+  </nav>
+  <div class="stat">mission <b id="t">0</b> s</div>
+  <div class="stat">phase <b id="phase">-</b></div>
+  <div class="stat">victims out <b id="out">0/0</b></div>
+  <div class="stat">agents agree <b id="agree">-</b></div>
+  <div id="conn" class="bad">connecting</div>
+</header>
+<main>
+  <div id="floors"></div>
+  <div id="map3d" hidden>
+    <div id="stage">
+      <canvas id="gl" tabindex="0" aria-label="3D map of what the drones have seen. Drag or use the arrow keys to turn it, scroll or use plus and minus to zoom."></canvas>
+      <div id="labels" aria-hidden="true"></div>
+      <div id="nogl" hidden>This browser has no WebGL 2, so the 3D map cannot be drawn. The map table on the right still updates.</div>
+    </div>
+    <div id="controls">
+      <label>Wall height <input id="wallh" type="range" min="0.2" max="2.6" step="0.1" value="1.2"><output id="wallh-o"></output></label>
+      <label>Gap between floors <input id="gap" type="range" min="0" max="8" step="0.5" value="5"><output id="gap-o"></output></label>
+      <span>Drag to turn, scroll to zoom. Nothing here comes from a drawing of the building.</span>
+    </div>
+  </div>
+  <aside>
+    <section><h2>Team map</h2><table id="mapstat"></table></section>
+    <section><h2>Victims</h2><table id="victims"></table></section>
+    <section><h2>Fleet</h2><table id="fleet"></table></section>
+    <section><h2>Fire exit</h2><table id="exit"></table></section>
+  </aside>
+</main>
+<div id="legend">
+  <span><i style="background:#22282d"></i>unsearched</span>
+  <span><i style="background:#3d464d"></i>searched</span>
+  <span><i style="background:#15181a;outline:1px solid #2a2f34"></i>solid</span>
+  <span><i style="background:#7a2a20"></i>hot</span>
+  <span><i style="outline:2px dashed var(--accent)"></i>claimed</span>
+  <span><i style="outline:2px solid var(--victim)"></i>priority</span>
+  <span><i style="background:var(--vendor-a)"></i>vendor A drone</span>
+  <span><i style="background:var(--vendor-b)"></i>vendor B drone</span>
+  <span><i style="background:var(--robot)"></i>ground robot</span>
+  <span><i style="background:var(--victim)"></i>victim</span>
+  <span><i style="background:#ff5a1f"></i>fire</span>
+  <span><i style="background:#1d3550"></i><i style="background:#1f4a2c"></i>3D: open space, by the vendor that saw it first</span>
+  <span><i style="background:var(--vendor-a)"></i><i style="background:var(--vendor-b)"></i>3D: wall, by vendor</span>
+  <span><i style="background:#ffdb33"></i><i style="background:#40e6f2"></i>3D: the route g1 and g2 have committed to</span>
+</div>
+<script src="plaza_plan.js"></script>
+<script>
+"use strict";
+const P = window.PLAZA;
+const URL_WS = new URLSearchParams(location.search).get("ws") || "ws://localhost:9090";
+const FLOORS = Object.keys(P.floors).map(Number).sort();
+// World window drawn on each floor panel: the wing plus the ground outside.
+const VIEW = { x0: -2, y0: -8.5, x1: 20.5, y1: 17 };
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const COLOR = { A: css("--vendor-a"), B: css("--vendor-b"), G: css("--robot"), victim: css("--victim"), accent: css("--accent") };
+
+let world = null, folds = {}, digests = {}, foldAt = 0;
+let teamMap = null, mapDirty = true, view = "plan";
+
+const panels = FLOORS.map((f) => {
+  const div = document.createElement("div");
+  div.className = "floor";
+  div.innerHTML = `<h2>Floor ${f} <span id="fs${f}"></span></h2><canvas></canvas>`;
+  document.getElementById("floors").appendChild(div);
+  return { floor: f, canvas: div.querySelector("canvas") };
+});
+
+function fold() {
+  // Any agent's state will do. They are the same, and the header says so.
+  const k = Object.keys(folds).sort()[0];
+  return k ? folds[k].state : null;
+}
+
+function floorOfZ(z) { return Math.min(FLOORS[FLOORS.length - 1], Math.max(FLOORS[0], Math.floor((z + 0.3) / P.storey) + 1)); }
+
+function draw() {
+  const st = fold();
+  for (const { floor, canvas } of panels) {
+    const w = canvas.clientWidth, h = Math.round(w * (VIEW.y1 - VIEW.y0) / (VIEW.x1 - VIEW.x0));
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.height = h + "px"; }
+    const g = canvas.getContext("2d");
+    const k = canvas.width / (VIEW.x1 - VIEW.x0);
+    const X = (x) => (x - VIEW.x0) * k, Y = (y) => (VIEW.y1 - y) * k;
+    const rect = (r) => [X(r[0]), Y(r[3]), (r[2] - r[0]) * k, (r[3] - r[1]) * k];
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    // the other wing and the staging pad
+    g.fillStyle = "#17191b"; g.fillRect(...rect(P.west_wing));
+    if (floor === FLOORS[0]) { g.strokeStyle = "#4a4a2a"; g.lineWidth = dpr; g.strokeRect(...rect(P.staging)); }
+    // sectors
+    const cols = Math.ceil(P.width / P.sector - 1e-6), rows = Math.ceil(P.depth / P.sector - 1e-6);
+    let open = 0;
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const id = `F${floor}-${String.fromCharCode(65 + c)}${r + 1}`;
+      const sr = [c * P.sector, r * P.sector, Math.min(P.width, (c + 1) * P.sector), Math.min(P.depth, (r + 1) * P.sector)];
+      let fill = "#22282d";
+      if (st) {
+        if (st.hot.includes(id)) fill = "#7a2a20";
+        else if (id in st.solid) fill = "#15181a";
+        else if (id in st.searched) fill = "#3d464d";
+        else open++;
+      }
+      g.fillStyle = fill; g.fillRect(...rect(sr));
+      g.strokeStyle = "#0b0d0e"; g.lineWidth = dpr; g.strokeRect(...rect(sr));
+      if (st && st.priority_sectors.includes(id)) { g.strokeStyle = COLOR.victim; g.lineWidth = 2 * dpr; g.strokeRect(X(sr[0]) + 2 * dpr, Y(sr[3]) + 2 * dpr, (sr[2] - sr[0]) * k - 4 * dpr, (sr[3] - sr[1]) * k - 4 * dpr); }
+      if (st && st.sector_claims[id]) {
+        const holder = st.sector_claims[id];
+        g.strokeStyle = COLOR[(st.roster[holder] || {}).vendor] || COLOR.accent; g.lineWidth = 2 * dpr; g.setLineDash([5 * dpr, 4 * dpr]);
+        g.strokeRect(X(sr[0]) + 4 * dpr, Y(sr[3]) + 4 * dpr, (sr[2] - sr[0]) * k - 8 * dpr, (sr[3] - sr[1]) * k - 8 * dpr); g.setLineDash([]);
+      }
+    }
+    document.getElementById("fs" + floor).textContent = st ? `${open} open` : "";
+    // fire
+    if (world) for (const [space, heat] of Object.entries(world.burning)) {
+      const sp = P.floors[floor].spaces[space];
+      if (!sp) continue;
+      g.fillStyle = heat >= 3 ? "rgba(255,90,31,0.55)" : "rgba(150,150,150,0.45)";
+      for (const r of sp.rects) g.fillRect(...rect(r));
+    }
+    // stair flights, walls, windows
+    g.strokeStyle = "#3f6b45"; g.lineWidth = dpr;
+    for (const s of P.stair) if (s.id.startsWith(`SE-F${floor}`)) g.strokeRect(...rect(s.rect));
+    g.fillStyle = "#aab3bb"; for (const r of P.floors[floor].walls) g.fillRect(...rect(r));
+    g.fillStyle = "#4a7fb0"; for (const r of P.floors[floor].windows) g.fillRect(...rect(r));
+    g.fillStyle = "#b07a2a"; for (const r of P.floors[floor].portals) g.fillRect(...rect(r));
+    if (!world) continue;
+    // victims: truth as a small dot, the team's knowledge as a ring
+    for (const v of world.victims) {
+      if (floorOfZ(v.z - 0.5) !== floor && !(v.out && floor === FLOORS[0])) continue;
+      g.fillStyle = v.out ? css("--ok") : COLOR.victim;
+      g.beginPath(); g.arc(X(v.x), Y(v.y), 4 * dpr, 0, 7); g.fill();
+    }
+    if (st) for (const v of st.victims) {
+      if (v.floor !== floor || v.status === "out") continue;
+      g.strokeStyle = v.status === "false" ? css("--dim") : COLOR.victim; g.lineWidth = 2 * dpr;
+      g.beginPath(); g.arc(X(v.x), Y(v.y), 9 * dpr, 0, 7); g.stroke();
+      g.fillStyle = g.strokeStyle; g.font = `${10 * dpr}px ${css("--mono")}`;
+      g.fillText(v.status, X(v.x) + 11 * dpr, Y(v.y) - 6 * dpr);
+    }
+    // agents
+    for (const a of world.agents) {
+      if (floorOfZ(a.z) !== floor) continue;
+      const x = X(a.x), y = Y(a.y), s = 6 * dpr;
+      g.fillStyle = a.status === "dead" ? "#555" : COLOR[a.vendor] || COLOR.accent;
+      g.beginPath();
+      if (a.kind === "drone") { g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); }
+      else g.rect(x - s * 0.8, y - s * 0.8, s * 1.6, s * 1.6);
+      g.closePath(); g.fill();
+      g.strokeStyle = "#fff"; g.lineWidth = dpr;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a.yaw) * s * 1.6, y - Math.sin(a.yaw) * s * 1.6); g.stroke();
+      g.fillStyle = "#fff"; g.font = `${11 * dpr}px ${css("--mono")}`; g.fillText(a.id, x + s + 2 * dpr, y + 4 * dpr);
+    }
+  }
+}
+
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function tables() {
+  const st = fold();
+  document.getElementById("t").textContent = world ? world.t.toFixed(0) : "0";
+  if (world) {
+    const out = world.victims.filter((v) => v.out).length;
+    document.getElementById("out").textContent = `${out}/${world.victims.length}`;
+  }
+  // Do the agents agree? Compare digests at the newest event count all have.
+  const agents = Object.keys(digests);
+  let agree = "-";
+  if (agents.length) {
+    const common = Object.keys(digests[agents[0]]).map(Number).filter((n) => agents.every((a) => n in digests[a]));
+    if (common.length) {
+      const n = Math.max(...common), set = new Set(agents.map((a) => digests[a][n]));
+      agree = set.size === 1 ? `${agents.length}/${agents.length}` : `SPLIT at ${n}`;
+      document.getElementById("agree").className = set.size === 1 ? "ok" : "bad";
+    }
+  }
+  document.getElementById("agree").textContent = agree;
+  if (!st) return;
+  // The team map: how much of each floor has been seen, and by whom.
+  if (st.map) {
+    const cell = P.sector / 30, area = Math.ceil(P.width / cell) * Math.ceil(P.depth / cell);
+    document.getElementById("mapstat").innerHTML = FLOORS.map((f) => {
+      const m = st.map[f] || { free: 0, occ: 0 };
+      return `<tr><td class="id">floor ${f}</td><td>${Math.min(100, Math.round(100 * (m.free + m.occ) / area))}%</td>` +
+        `<td class="dim">${m.free} open, ${m.occ} wall</td></tr>`;
+    }).join("") + Object.keys(st.map_by).sort().map((a) =>
+      `<tr><td class="id" style="color:${COLOR[(st.roster[a] || {}).vendor] || "inherit"}">${esc(a)}</td>` +
+      `<td colspan="2">${st.map_by[a]} cells first seen</td></tr>`).join("");
+  }
+  document.getElementById("phase").textContent = st.phase;
+  document.getElementById("victims").innerHTML = st.victims.map((v) => {
+    const cls = v.status === "out" ? "ok" : v.status === "false" ? "dim" : "accent";
+    return `<tr><td class="id">${esc(v.id)}</td><td>${esc(v.sector)}</td><td class="${cls}">${esc(v.status)}</td>` +
+      `<td class="dim">${esc(v.robot || "")} ${v.witnesses.length}w</td></tr>`;
+  }).join("") || `<tr><td class="dim">none reported yet</td></tr>`;
+  const poses = {}; if (world) for (const a of world.agents) poses[a.id] = a;
+  document.getElementById("fleet").innerHTML = Object.keys(st.roster).sort().map((a) => {
+    const r = st.roster[a], p = poses[a] || {};
+    const flag = st.distrusted.includes(a) ? `<span class="bad">distrusted</span>` :
+      st.unhealthy.includes(a) ? `<span class="bad">unhealthy</span>` : esc(p.status || "");
+    const mapper = st.exit_mapper === a ? ` <span class="accent">mapper</span>` : "";
+    return `<tr><td class="id" style="color:${COLOR[r.vendor] || "inherit"}">${esc(a)}</td><td>${flag}${mapper}</td></tr>`;
+  }).join("");
+  const segs = ["SE-F1F2-a", "SE-F1F2-b", "SE-F2F3-a", "SE-F2F3-b"];
+  document.getElementById("exit").innerHTML = segs.map((s) => {
+    const state = st.exit_blocked.includes(s) ? `<span class="bad">blocked</span>` :
+      st.exit_verified.includes(s) ? `<span class="ok">verified</span>` : `<span class="dim">unverified</span>`;
+    return `<tr><td class="id">${s}</td><td>${state}</td><td class="dim">${st.exit_traversed.includes(s) ? "walked" : ""}</td></tr>`;
+  }).join("") + `<tr><td class="id">usable to</td><td colspan="2">floor ${st.exit_usable.join(", ")}</td></tr>`;
+}
+
+function connect() {
+  const ws = new WebSocket(URL_WS), conn = document.getElementById("conn");
+  ws.onopen = () => {
+    conn.textContent = "live"; conn.className = "ok";
+    for (const topic of ["/sar/world", "/sar/fold", "/sar/digest", "/sar/map"]) {
+      ws.send(JSON.stringify({ op: "subscribe", topic, type: "std_msgs/msg/String" }));
+    }
+  };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.op !== "publish") return;
+    const d = JSON.parse(m.msg.data);
+    if (m.topic === "/sar/world") world = d;
+    else if (m.topic === "/sar/map") { teamMap = d; mapDirty = true; }
+    else if (m.topic === "/sar/fold") folds[d.agent] = d;
+    else if (m.topic === "/sar/digest") {
+      const mine = digests[d.agent] || (digests[d.agent] = {});
+      mine[d.n] = d.digest;
+      const keys = Object.keys(mine);
+      if (keys.length > 400) for (const k of keys.slice(0, 200)) delete mine[k];
+    }
+  };
+  ws.onclose = () => { conn.textContent = "no rosbridge at " + URL_WS; conn.className = "bad"; setTimeout(connect, 2000); };
+}
+
+// ---- the 3D map ----
+// Every box drawn here is a run of cells from /sar/map, an agent, or a victim
+// the team has reported. A cell nobody has seen is not drawn.
+const map3d = (() => {
+  const canvas = document.getElementById("gl"), labels = document.getElementById("labels");
+  const gl = canvas.getContext("webgl2", { antialias: true });
+  if (!gl) { document.getElementById("nogl").hidden = false; return null; }
+  const VS = `#version 300 es
+    in vec3 p; in vec3 nrm; in vec3 iPos; in vec3 iSize; in vec4 iCol;
+    uniform mat4 vp; out vec4 col;
+    void main() {
+      float l = 0.62 + 0.38 * max(dot(nrm, normalize(vec3(0.35, -0.5, 0.8))), 0.0);
+      col = vec4(iCol.rgb * l, iCol.a);
+      gl_Position = vp * vec4(iPos + p * iSize, 1.0);
+    }`;
+  const FS = `#version 300 es
+    precision mediump float; in vec4 col; out vec4 o; void main() { o = col; }`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  // A unit cube from the origin, with a normal on every face.
+  const cube = [];
+  for (const [ax, sgn] of [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]]) {
+    const u = (ax + 1) % 3, v = (ax + 2) % 3, n = [0, 0, 0]; n[ax] = sgn ? 1 : -1;
+    for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      const q = [0, 0, 0]; q[ax] = sgn; q[u] = a; q[v] = b; cube.push(...q, ...n);
+    }
+  }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cube), gl.STATIC_DRAW);
+  const attr = (name, size, stride, off, inst) => {
+    const loc = gl.getAttribLocation(prog, name);
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off);
+    if (inst) gl.vertexAttribDivisor(loc, 1);
+  };
+  attr("p", 3, 24, 0); attr("nrm", 3, 24, 12);
+  const ibuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ibuf);
+  attr("iPos", 3, 40, 0, true); attr("iSize", 3, 40, 12, true); attr("iCol", 4, 40, 24, true);
+  const uVp = gl.getUniformLocation(prog, "vp");
+  gl.enable(gl.DEPTH_TEST);
+
+  const cam = { az: -2.0, el: 0.42, dist: 44 };
+  let boxes = [], cells = [], vp = null;
+  const hex = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255);
+  const WALL = { A: hex(COLOR.A), B: hex(COLOR.B), G: hex(COLOR.G) };
+  const OPEN = { A: [0.115, 0.21, 0.315], B: [0.12, 0.29, 0.17], G: [0.3, 0.22, 0.1] };
+  const HOT = [0.48, 0.16, 0.12];
+  const ROUTE = { g1: [1.0, 0.86, 0.2], g2: [0.25, 0.9, 0.95], other: [0.9, 0.9, 0.9] };
+  const vendorOf = (a, st) => (st && st.roster[a] ? st.roster[a].vendor : a[0].toUpperCase());
+  const zOf = (floor) => (floor - 1) * (P.storey + Number(document.getElementById("gap").value));
+
+  function rebuild() {
+    // Turn the runs of cells into boxes: a thin tile for open space and a
+    // column for a wall. Runs are cut at row ends and at sector edges, so a
+    // hot sector can be tinted.
+    cells = [];
+    const st = fold(), wallH = Number(document.getElementById("wallh").value);
+    for (const f of FLOORS) cells.push([0, 0, zOf(f) - 0.06, P.width, P.depth, 0.04, 0.075, 0.085, 0.095, 1]);
+    if (!teamMap) return;
+    const { nx, cell, agents } = teamMap, sub = Math.round(P.sector / cell);
+    for (const f of FLOORS) {
+      const runs = teamMap.floors[f] || [], z = zOf(f);
+      let c = 0;
+      for (let k = 0; k < runs.length; k += 2) {
+        const v = runs[k]; let n = runs[k + 1];
+        if (v === 0) { c += n; continue; }
+        const vendor = vendorOf(agents[(v - 1) >> 1], st), wall = (v - 1) & 1;
+        while (n > 0) {
+          const i = c % nx, j = (c - i) / nx;
+          const len = Math.min(n, nx - i, sub - (i % sub));
+          const sector = `F${f}-${String.fromCharCode(65 + Math.floor(i / sub))}${Math.floor(j / sub) + 1}`;
+          const rgb = wall ? (WALL[vendor] || WALL.G) : st && st.hot.includes(sector) ? HOT : (OPEN[vendor] || OPEN.G);
+          cells.push([i * cell, j * cell, z, len * cell, cell, wall ? wallH : 0.03, ...rgb, 1]);
+          c += len; n -= len;
+        }
+      }
+    }
+  }
+
+  function movers() {
+    // Agents and reported victims move every frame, so they are rebuilt each time.
+    const out = [], tags = [], st = fold(), gap = Number(document.getElementById("gap").value);
+    if (world) for (const a of world.agents) {
+      const z = a.z + (floorOfZ(a.z) - 1) * gap, d = a.kind === "drone";
+      const s = d ? [0.5, 0.5, 0.18] : [0.9, 0.5, 0.55];
+      const rgb = a.status === "dead" ? [0.33, 0.33, 0.33] : (WALL[a.vendor] || WALL.G).map((x) => Math.min(1, x * 1.25));
+      out.push([a.x - s[0] / 2, a.y - s[1] / 2, z, ...s, ...rgb, 1]);
+      tags.push([a.id, a.x, a.y, z + s[2]]);
+    }
+    // The route a ground robot has committed to: the part still ahead of
+    // it, as a line of small marks from where it stands to the end.
+    if (world) for (const a of world.agents) {
+      const pts = a.nav && a.status !== "dead" ? a.nav.pts : [];
+      if (!pts.length) continue;
+      const lift = (z) => z + (floorOfZ(z) - 1) * gap + 0.12;
+      let k = 0, best = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const q = i ? pts[i - 1] : [a.x, a.y, a.z], r = pts[i];
+        const dx = r[0] - q[0], dy = r[1] - q[1], dz = r[2] - q[2], l2 = dx * dx + dy * dy + dz * dz;
+        const u = l2 ? Math.min(1, Math.max(0, ((a.x - q[0]) * dx + (a.y - q[1]) * dy + (a.z - q[2]) * dz) / l2)) : 0;
+        const d = Math.hypot(a.x - q[0] - u * dx, a.y - q[1] - u * dy, (a.z - q[2] - u * dz) * 3);
+        if (d < best - 1e-6) { best = d; k = i; }
+      }
+      const rgb = ROUTE[a.id] || ROUTE.other;
+      let q = [a.x, a.y, a.z];
+      for (let i = k; i < pts.length; i++) {
+        const r = pts[i], len = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]), n = Math.max(1, Math.round(len / 0.3));
+        for (let j = 1; j <= n; j++) {
+          const u = j / n;
+          out.push([q[0] + (r[0] - q[0]) * u - 0.07, q[1] + (r[1] - q[1]) * u - 0.07, lift(q[2]) + (lift(r[2]) - lift(q[2])) * u, 0.14, 0.14, 0.06, ...rgb, 1]);
+        }
+        q = r;
+      }
+      const e = pts[pts.length - 1];
+      out.push([e[0] - 0.2, e[1] - 0.2, lift(e[2]), 0.4, 0.4, 0.1, ...rgb, 1]);
+    }
+    if (st) for (const v of st.victims) {
+      if (v.status === "out" || v.status === "false") continue;
+      out.push([v.x - 0.25, v.y - 0.25, zOf(v.floor), 0.5, 0.5, 0.35, ...hex(COLOR.victim), 1]);
+      tags.push([v.id, v.x, v.y, zOf(v.floor) + 0.35]);
+    }
+    return [out, tags];
+  }
+
+  function matrices(w, h) {
+    const top = zOf(FLOORS[FLOORS.length - 1]) + P.storey;
+    const t = [P.width / 2, P.depth / 2, top / 2 - 1];
+    const e = [t[0] + cam.dist * Math.cos(cam.el) * Math.cos(cam.az),
+               t[1] + cam.dist * Math.cos(cam.el) * Math.sin(cam.az), t[2] + cam.dist * Math.sin(cam.el)];
+    const norm = (a) => { const l = Math.hypot(...a); return a.map((x) => x / l); };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const zc = norm([e[0] - t[0], e[1] - t[1], e[2] - t[2]]), xc = norm(cross([0, 0, 1], zc)), yc = cross(zc, xc);
+    const V = [xc[0], yc[0], zc[0], 0, xc[1], yc[1], zc[1], 0, xc[2], yc[2], zc[2], 0, -dot(xc, e), -dot(yc, e), -dot(zc, e), 1];
+    const fl = 1 / Math.tan(0.4), near = 0.5, far = 400;
+    const Pm = [fl / (w / h), 0, 0, 0, 0, fl, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+    const M = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let s = 0; for (let k = 0; k < 4; k++) s += Pm[k * 4 + r] * V[c * 4 + k];
+      M[c * 4 + r] = s;
+    }
+    return M;
+  }
+
+  function frame() {
+    if (view !== "map") return;
+    if (mapDirty) { rebuild(); mapDirty = false; }
+    const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const [moving, tags] = movers();
+    boxes = cells.concat(moving);
+    const data = new Float32Array(boxes.length * 10);
+    for (let k = 0; k < boxes.length; k++) data.set(boxes[k], k * 10);
+    vp = matrices(w, h);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.043, 0.051, 0.055, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ibuf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    gl.uniformMatrix4fv(uVp, false, vp);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, boxes.length);
+    // Names are HTML laid over the canvas, so they stay sharp and selectable.
+    labels.innerHTML = tags.map(([name, x, y, z]) => {
+      const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      if (cw <= 0) return "";
+      const sx = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / cw * 0.5 + 0.5) * w;
+      const sy = (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / cw * 0.5) * h;
+      return `<span style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px">${esc(name)}</span>`;
+    }).join("");
+    requestAnimationFrame(frame);
+  }
+
+  const turn = (daz, del) => { cam.az += daz; cam.el = Math.min(1.5, Math.max(0.08, cam.el + del)); };
+  const zoom = (k) => { cam.dist = Math.min(120, Math.max(8, cam.dist * k)); };
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing"; });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    turn(-(e.clientX - drag[0]) * 0.008, (e.clientY - drag[1]) * 0.006); drag = [e.clientX, e.clientY];
+  });
+  canvas.addEventListener("pointerup", () => { drag = null; canvas.style.cursor = "grab"; });
+  canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
+  canvas.addEventListener("keydown", (e) => {
+    const k = { ArrowLeft: [0.1, 0], ArrowRight: [-0.1, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06] }[e.key];
+    if (k) { turn(...k); e.preventDefault(); }
+    else if (e.key === "+" || e.key === "=") zoom(0.9);
+    else if (e.key === "-") zoom(1.1);
+  });
+  return { frame };
+})();
+
+for (const id of ["wallh", "gap"]) {
+  const input = document.getElementById(id), out = document.getElementById(id + "-o");
+  const show = () => { out.textContent = Number(input.value).toFixed(1) + " m"; mapDirty = true; };
+  input.addEventListener("input", show); show();
+}
+
+function setView(v) {
+  view = v;
+  document.getElementById("floors").hidden = v !== "plan";
+  document.getElementById("map3d").hidden = v !== "map";
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-pressed", String(b.dataset.view === v));
+  try { localStorage.setItem("sar-view", v); } catch (e) { /* private window */ }
+  if (v === "map" && map3d) { mapDirty = true; requestAnimationFrame(map3d.frame); }
+  if (v === "plan") draw();
+}
+for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => setView(b.dataset.view));
+let saved = new URLSearchParams(location.search).get("view");
+try { saved = saved || localStorage.getItem("sar-view"); } catch (e) { /* private window */ }
+
+connect();
+setInterval(() => { if (view === "plan") draw(); tables(); if (fold()) mapDirty = true; }, 200);
+window.addEventListener("resize", () => { if (view === "plan") draw(); });
+setView(saved === "map" ? "map" : "plan");
+</script>
+</body>
+</html>

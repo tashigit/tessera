@@ -115,6 +115,23 @@ gen_peers_airground() {
   fi
 }
 
+SAR="${TESSERA}/vertex_ros2/test/simulation_sar"
+
+gen_peers_sar() {
+  if [ ! -f "${SAR}/fixtures/peers_sar.json" ]; then
+    echo "==> generating simulation fixtures/peers_sar.json"
+    ( bash "${SAR}/fixtures/gen_peers_sar.sh" )
+  fi
+}
+
+# Simulation 4's drones reach consensus through drone_peer, a native Rust
+# binary that links tashi-vertex directly. Like air_agent below, colcon never
+# sees it.
+build_drone_peer() {
+  echo "==> cargo build drone_peer (the SAR drones' Vertex peer, no ROS)"
+  ( cd "${SAR}/drone_peer" && cargo build )
+}
+
 # The drones are native Rust binaries, not colcon packages: they link
 # tashi-vertex directly and know nothing about ROS, so colcon never sees them
 # and they need their own cargo build. Built for the container's arch here,
@@ -211,6 +228,54 @@ case "${1:-test}" in
     launch_test "${AIRGROUND}/lying_drone.launch_test.py"
     echo "==> launch_test: false clear (hides a hazard that is)"
     launch_test "${AIRGROUND}/false_clear.launch_test.py"
+
+    # --- simulation 4: search and rescue in a building ---
+    gen_peers_sar
+    build_drone_peer
+    echo "==> gen_building tests (simulation 4, world generator and its checks)"
+    python3 "${SAR}/worlds/test_gen_building.py"
+    echo "==> sar_fsm unit tests (simulation 4, Python fold)"
+    python3 "${SAR}/nodes/test_sar_fsm.py"
+    echo "==> sar mission tests (simulation 4, the agent brains on a pretend log)"
+    python3 "${SAR}/nodes/test_sar_mission.py"
+    echo "==> launch_test: search and rescue (6 drones on Vertex, 2 robots on Tessera, world)"
+    launch_test "${SAR}/sar.launch_test.py"
+    ;;
+  simsartest)
+    # Only simulation 4's tests, for a quick loop while working on it.
+    build_ros
+    export_tv_libpath
+    gen_peers_sar
+    build_drone_peer
+    python3 "${SAR}/worlds/test_gen_building.py"
+    python3 "${SAR}/nodes/test_sar_fsm.py"
+    python3 "${SAR}/nodes/test_sar_mission.py"
+    launch_test "${SAR}/sar.launch_test.py"
+    ;;
+  simsarlaunch)
+    # Only simulation 4's mission on real Vertex, without the Python tests.
+    build_ros
+    export_tv_libpath
+    gen_peers_sar
+    build_drone_peer
+    launch_test "${SAR}/sar.launch_test.py"
+    ;;
+  simsar)
+    # Search and rescue simulation (simulation 4), container side: rosbridge
+    # + the world node + six drones on Vertex directly (sar_drone and
+    # drone_peer) + two ground robots on Tessera (vertex_node and
+    # sar_agent). Webots is optional
+    # and runs NATIVELY on the host with worlds/plaza_stage.wbt. Run with:
+    #   docker compose run --rm --service-ports sim simsar
+    # Settings: SAR_SEED, SAR_TIME_SCALE, SAR_SPREAD, SAR_FAULTS (see
+    # sar.launch.py).
+    build_ros
+    export_tv_libpath
+    gen_peers_sar
+    build_drone_peer
+    echo "==> simsar: rosbridge (9090) + world + 6 drones on Vertex + 2 robots on Tessera"
+    echo "    On the host: open vertex_ros2/test/simulation_sar/worlds/plaza_stage.wbt in Webots."
+    ros2 launch "${SAR}/sar.launch.py"
     ;;
   simarena)
     # Arena-exploration simulation (simulation 2), container side. Webots runs

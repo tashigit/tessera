@@ -130,6 +130,11 @@ jobs:
         working-directory: tessera/vertex_ros2/test/simulation_airground/viewer
         run: node airground_fold.test.js
 
+      - name: Conformance (simulation 4's JavaScript fold)
+        if: matrix.distro == 'jazzy'
+        working-directory: tessera/vertex_ros2/test/simulation_sar/viewer
+        run: node sar_fold.test.js
+
       - name: Free disk space
         run: |
           df -h /

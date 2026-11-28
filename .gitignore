@@ -35,3 +35,8 @@ vertex_ros2/test/simulation_arena/worlds/.*.wbproj
 vertex_ros2/test/simulation_airground/fixtures/peers_airground.json
 vertex_ros2/test/simulation_airground/logs/
 vertex_ros2/test/simulation_airground/worlds/.*.wbproj
+vertex_ros2/test/simulation_sar/fixtures/peers_sar.json
+vertex_ros2/test/simulation_sar/logs/
+vertex_ros2/test/simulation_sar/worlds/.*.wbproj
+vertex_ros2/test/simulation_sar/worlds/plaza_probe.wbt
+vertex_ros2/test/simulation_sar/worlds/plaza_spot_demo.wbt
