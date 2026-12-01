@@ -565,18 +565,23 @@ class Chart:
         out, i = [cells[0]], 0
         while i < len(cells) - 1:
             j = len(cells) - 1
-            while j > i + 1 and not self.clear(cells[i], cells[j]):
+            while j > i + 1 and not self.clear(cells[i], cells[j], max(self.near[cells[i]], self.near[cells[j]])):
                 j -= 1
             out.append(cells[j])
             i = j
         return [self.centre(c) for c in out]
 
-    def clear(self, a, b):
-        """True when the straight line between two cells stays on open ones."""
+    def clear(self, a, b, band=None):
+        """True when the straight line between two cells stays on open ones,
+        and, with `band`, on none nearer a wall than that: a route made
+        straight keeps as far from the walls as its ends do. A body that
+        flies itself drifts off its line at a corner, and a line drawn the
+        least clearance off a wall leaves it no room to."""
         (ax, ay), (bx, by) = self.centre(a), self.centre(b)
         n = max(1, int(math.hypot(bx - ax, by - ay) / (self.size / 2)))
         for k in range(n + 1):
-            if not self.ok[self.cell(ax + (bx - ax) * k / n, ay + (by - ay) * k / n)]:
+            c = self.cell(ax + (bx - ax) * k / n, ay + (by - ay) * k / n)
+            if not self.ok[c] or (band is not None and self.near[c] > band):
                 return False
         return True
 

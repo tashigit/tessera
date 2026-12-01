@@ -156,8 +156,18 @@ def build_log():
     rec("ready", "b2")
     rec("sector_claim", "b2", sector="F1-B1")
 
+    # the door out, seen from outside: the first drone to see an exit is the
+    # exit mapper. Until then there is none.
+    rec("exit_portal", "a1", x=16.6, y=11.78, ox=1.0, oy=0.0)   # nobody is the mapper yet
+    rec("exit_spotted", "g1", x=16.6, y=11.78, ox=1.0, oy=0.0)  # not a drone
+    rec("exit_spotted", "a1", x=16.6, y=11.78, ox=1.0)          # no oy
+    rec("exit_spotted", "a1", x="16.6", y=11.78, ox=1.0, oy=0.0)
+    rec("exit_spotted", "a1", x=16.6, y=11.78, ox=True, oy=0.0)
+    rec("exit_spotted", "a1", x=16.6, y=11.78, ox=1.0, oy=0.0)  # the first sighting: a1 maps
+    rec("exit_spotted", "b1", x=16.0, y=11.0, ox=1.0, oy=0.0)   # a later one changes nothing
+
     # exit doors: a drone says where it saw one, and the first report for a
-    # floor stands
+    # floor stands. It does not take the role from the one that saw the way out.
     door = dict(x=14.0, y=11.15, ix=0.0, iy=1.0)
     rec("exit_found", "g1", floor=2, sector="F2-E4", **door)    # not a drone
     rec("exit_found", "b2", floor=3, sector="F2-E4", **door)    # floor mismatch
@@ -329,7 +339,9 @@ def build_log():
     rec("zone_take", "g1", zones=["F2"])             # unhealthy
     rec("rescue_go", "g2", victim="V-a2-1")          # its victim is back in the queue
 
-    # the exit mapper dies and the role passes within vendor A
+    # the exit mapper dies and the role passes to the drone that can act whose
+    # last track is nearest where the exit was seen: a2, not b1 and not a3,
+    # which is distrusted
     rec("health", "a1", seq=1, ok=False)
     rec("exit_blocked", "b2", seg="SE-F1F2-a", kind="heat")
     rec("exit_segment", "a1", seg="SE-F1F2-a", ok=True)         # no longer the mapper
@@ -405,6 +417,32 @@ def build_log():
     rec("zone_take", "g2", zones=["S1a"], dir="down")
     rec("zone_free", "g1", zones=["S1a"])
     rec("zone_free", "g2", zones=["S1h"])
+    # Going the same way, the one in front has the stair, whoever asked first.
+    rec("health", "g1", seq=2, ok=True)                             # g1 back, for these
+    rec("zone_free", "g2", zones=["S1a"])
+    rec("zone_take", "g2", zones=["S2t", "S2b", "S2m", "S2a"], dir="down")
+    rec("zone_take", "g2", zones=["S1t", "S1b"], dir="down")        # all the way past the second floor
+    rec("zone_take", "g1", zones=["S1t", "S1b", "S1m"], dir="up")   # up towards g2 coming down: refused
+    rec("zone_take", "g1", zones=["S1t", "S1b"], dir="down")        # in front of g2: it has them
+    rec("zone_free", "g2", zones=["S2t", "S2b"])
+    rec("zone_take", "g1", zones=["S1m", "S1a"], dir="down")
+    rec("zone_free", "g1", zones=["S1t", "S1b"])
+    rec("zone_take", "g2", zones=["S1t", "S1b"], dir="down")        # follows it down
+    rec("zone_free", "g2", zones=["S2m", "S2a"])
+    rec("zone_free", "g1", zones=["S1m"])
+    rec("zone_take", "g2", zones=["S1m"], dir="down")
+    rec("zone_take", "g2", zones=["S1a"], dir="down")               # g1 is in front: refused
+    rec("zone_take", "g1", zones=["S1m"], dir="down")               # behind g1: refused
+    rec("zone_free", "g1", zones=["S1a"])
+    rec("zone_free", "g2", zones=["S1t", "S1b", "S1m"])
+    rec("zone_take", "g1", zones=["S1h", "S1a", "S1m", "S1b", "S1t", "S2a"], dir="up")
+    rec("zone_take", "g2", zones=["S1t", "S2a"], dir="up")           # above g1, going up: it has them
+    rec("zone_take", "g2", zones=["S1b"], dir="up")                  # but not what is behind it
+    rec("zone_free", "g1", zones=["S1h", "S1a"])
+    rec("zone_take", "g2", zones=["S2b"], dir="up")
+    rec("zone_free", "g2", zones=["S1t", "S2a", "S2b"])
+    rec("zone_free", "g1", zones=["S1m", "S1b"])
+    rec("health", "g1", seq=3, ok=False)
     rec("sector_claim", "a2", epoch=3, sector="F3-A1")
 
     # reset: a new epoch starts empty, and the old epoch's records are ignored
@@ -427,18 +465,25 @@ def build_log():
     rec2("victim_reported", "b1", seq=1, floor=3, sector="F3-A1", x=1.0, y=1.0, z=6.0)
     rec2("victim_reported", "b1", seq=2, floor=3, sector="F3-E5", x=13.5, y=13.0, z=6.0)  # a tie, so the earlier report
     rec2("exit_found", "b1", floor=3, sector="F3-E4", x=14.0, y=11.15, ix=0.0, iy=1.0)   # now the nearer one
+    rec2("exit_portal", "a1", x=16.6, y=11.78, ox=1.0, oy=0.0)  # nobody has seen an exit: no mapper
+    rec2("exit_spotted", "b1", x=16.6, y=11.78, ox=1.0, oy=0.0)  # b1 maps
+    rec2("hello", "a3", vendor="A", kind="drone", role="searcher")
+    rec2("track", "a3", x=15.0, y=12.0, z=1.2, vx=0.0, vy=0.0, vz=0.0, gx=15.0, gy=12.0, gz=1.2)
+    rec2("health", "b1", seq=1, ok=False)                       # a3 is nearer the door than a1, which has no track
+    rec2("health", "b1", seq=2, ok=True)                        # back, but the role stays with a3
+    rec2("exit_portal", "b1", x=16.6, y=11.78, ox=1.0, oy=0.0)  # not the mapper any more
     rec2("zone_take", "g1", zones=["S1a", "F1", "F2", "F3"])
 
     # the stair, storey by storey. A floor is usable when the storeys below
     # it are known in full, whatever the floors below it say.
-    rec2("exit_portal", "a1", x=16.6, y=11.78, ox=1.0, oy=0.0)
-    rec2("exit_door", "a1", floor=3, open=True, x=14.0, y=11.15, ix=0.0, iy=1.0)
-    rec2("exit_segment", "a1", seg="s1", ok=True, storey=1, of=1)
-    rec2("exit_segment", "a1", seg="s2", ok=True, storey=2, of=2)       # one of two
-    rec2("exit_segment", "a1", seg="t2", ok=True, storey=2, of=5)       # the count of the first id stands
-    rec2("exit_segment", "a1", seg="t2", ok=False)
-    rec2("exit_segment", "a1", seg="t2", ok=True)
-    rec2("exit_segment", "a1", seg="s1b", ok=True, storey=1, of=1)      # more than the storey has
+    rec2("exit_portal", "a3", x=16.6, y=11.78, ox=1.0, oy=0.0)
+    rec2("exit_door", "a3", floor=3, open=True, x=14.0, y=11.15, ix=0.0, iy=1.0)
+    rec2("exit_segment", "a3", seg="s1", ok=True, storey=1, of=1)
+    rec2("exit_segment", "a3", seg="s2", ok=True, storey=2, of=2)       # one of two
+    rec2("exit_segment", "a3", seg="t2", ok=True, storey=2, of=5)       # the count of the first id stands
+    rec2("exit_segment", "a3", seg="t2", ok=False)
+    rec2("exit_segment", "a3", seg="t2", ok=True)
+    rec2("exit_segment", "a3", seg="s1b", ok=True, storey=1, of=1)      # more than the storey has
 
     # a robot that reports two victims nobody finds is distrusted, and its
     # zones are freed

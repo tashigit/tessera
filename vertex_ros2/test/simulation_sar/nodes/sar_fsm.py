@@ -43,11 +43,16 @@ Rules (see ../README.md):
   * Assignment is computed, not negotiated. `assignments()` pairs free robots
     with waiting victims by a fixed rule. A `rescue_go` only takes effect if
     it matches that pairing at its place in the log.
-  * Nobody is told where the exit is. A drone that sees an exit stair door
-    says so with `exit_found`, once per floor. That sends the exit mapper
-    there. The route itself is the mapper's word, cheap to block: only the
-    current exit mapper can verify a stair segment, a stair door or the way
-    out of the building, and its records carry where they are. Any agent
+  * Nobody is told where the exit is. A drone that sees the door out of
+    the building from outside says so with `exit_spotted`, and one that
+    sees an exit stair door inside says so with `exit_found`, once per
+    floor. Nobody is the exit mapper until then. The first drone to see an
+    exit, either way, takes the role. If it can no longer act, the role
+    passes to the drone that can whose last track is nearest where the
+    exit was seen, and stays with it. The route itself is the mapper's
+    word, cheap to block: only the current exit mapper can verify a stair
+    segment, a stair door or the way out of the building, and its records
+    carry where they are. Any agent
     can block a segment, and it stays blocked until the mapper verifies it
     again. Sending a robot into a smoke-filled stair is the worse error.
   * The stair is shared by consensus. Every flight of the exit stair and
@@ -58,7 +63,11 @@ Rules (see ../README.md):
     whole or not at all, first in consensus order, and says which way the
     robot is going. Two robots going the same way share the stair, each in
     zones of its own, and a robot frees a zone as it leaves it, so the
-    second follows the first a flight behind. Two going opposite ways
+    second follows the first a flight behind. The one in front goes first,
+    whoever asked first: a take is granted over zones a robot going the
+    same way holds when that one is STAIR_PASS zones or more behind, so a
+    robot waiting at the second floor's door is not held there by one
+    coming down from the third that has the stair below it. Two going opposite ways
     share it only while they walk apart: a take is refused when a robot
     coming the other way holds a zone further along, where the two would
     meet head on. So a robot waiting on a floor to come down starts as
@@ -99,6 +108,7 @@ Records (all carry `epoch`):
     {"op":"victim_reported","agent":"b3","seq":4,"floor":3,"sector":"F3-D2",
                             "x":9.4,"y":4.2,"z":6.1}
     {"op":"victim_seen","agent":"a3","victim":"V-b3-4"}
+    {"op":"exit_spotted","agent":"a3","x":16.6,"y":11.78,"ox":1.0,"oy":0.0}
     {"op":"exit_found","agent":"b2","floor":2,"sector":"F2-E4","x":14.0,"y":11.15,
                        "ix":0.0,"iy":1.0}
     {"op":"exit_segment","agent":"a1","seg":"SE-F1F2-a","ok":true,"storey":1,
@@ -148,7 +158,7 @@ SURVEYING, SEARCHING, EXTRACTING, DONE = "surveying", "searching", "extracting",
 
 # Ops an agent in the roster can submit, besides hello, health and suspect.
 _OPS = ("facade_claim", "facade", "track", "sector_claim", "sector_searched", "sector_solid", "sector_release",
-        "floor_transit", "victim_reported", "victim_seen", "exit_found",
+        "floor_transit", "victim_reported", "victim_seen", "exit_spotted", "exit_found",
         "exit_segment", "exit_door", "exit_portal", "exit_blocked",
         "segment_traversed", "zone_take", "zone_free", "hazard",
         "rescue_go", "rescue_arrived", "victim_absent", "rescue_out",
@@ -162,6 +172,8 @@ DEDUP_RADIUS = 2.0     # metres; a closer report on the same floor is a sighting
 HOT_HEAT = 2           # heat level that closes a sector
 FALSE_REPORT_LIMIT = 2
 STAIR_COST = 4         # one floor of stair, in sector steps
+STAIR_PASS = 3         # stair zones a robot must be ahead of another going its way to take the stair in front of it
+ROUTE_UNKNOWN = 999    # sectors left on a way nobody can trace yet: more than any building has
 MAP_SUB = 30           # map cells along one side of a sector, 0.1 m each
 MAP_RUNS = 200         # most runs of cells one map_patch can carry, per list
 UNKNOWN, FREE, OCCUPIED = 0, 1, 2
@@ -169,6 +181,8 @@ SIDES = ("S", "E", "N", "W")   # the sides of the outline, by the way each faces
 OPENINGS_MOST = 32     # most openings one facade record can carry
 PASSES_MOST = 8        # most passes one side is flown in
 LEVEL_GAP = 1.0        # metres; floor heights further apart than this are two floors
+GROUND_MOST = 1.0      # metres; a floor seen no higher than this is the ground floor
+EVEN_MOST = 0.5        # metres two storeys may differ by and the floors still count as evenly spaced
 SILL_MOST = 0.5        # an opening belongs to the highest floor no more than this above its foot
 
 
@@ -275,6 +289,8 @@ def canonical_snapshot(st) -> dict:
         "zone_way": dict(sorted(st.zone_way.items())),
         "exit_usable": [f for f in st.building.floors if st.exit_usable(f)],
         "exit_mapper": st.exit_mapper(),
+        "exit_spot": None if st.exit_spot is None else list(st.exit_spot),
+        "exit_found_at": None if st.mapper_at is None else list(st.mapper_at),
         "hazards": {s: dict(sorted(w.items()))
                     for s, w in sorted(st.hazards.items())},
         "hot": sorted(st.hot),
@@ -336,6 +352,9 @@ class SarState(ReplicatedState):
         self.exit_seen: dict[int, dict] = {}     # floor -> where a drone saw the stair door
         self.exit_door_at: dict[int, list] = {}  # floor -> [x, y, ix, iy], (ix, iy) pointing into the stair
         self.exit_out = None                     # [x, y, ox, oy]: the door out, (ox, oy) pointing outside
+        self.exit_spot = None                    # [x, y, ox, oy]: the door out as a drone saw it from outside
+        self.mapper = None                       # the exit mapper
+        self.mapper_at = None                    # [x, y]: where the exit was first seen
         self.exit_segs: dict[str, dict] = {}     # segment -> its storey and how many make that storey
         self.exit_geom: dict[str, list] = {}     # segment -> [x0, y0, x1, y1, z0, z1, climbs]
         self.zones: dict[str, str] = {}          # zone -> the robot moving through it
@@ -377,6 +396,7 @@ class SarState(ReplicatedState):
             self._op_track(agent, rec)
         elif self._can_act(agent) and isinstance(op, str) and op in _OPS:
             getattr(self, "_op_" + op)(agent, rec)
+        self._pass_mapper()
         self._recompute_phase()
 
     # ---- who may act ----
@@ -484,18 +504,36 @@ class SarState(ReplicatedState):
             del self.facade_claims[key]
         self.facades[side] = {"by": parts[0]["by"], "top": max(p_["top"] for p_ in parts),
                               "openings": kept}
-        if not self.building.floors and all(s in self.facades for s in SIDES):
-            self._levels()
+        self._levels()
 
     def _levels(self) -> None:
         """The floors, from the survey: the distinct floor heights seen
         through the openings, lowest first, and each opening on the highest
-        floor that is not above its foot."""
-        every = [o for s in SIDES for o in self.facades[s]["openings"]]
-        levels = []
-        for z in sorted(o[7] for o in every if o[7] is not None):
+        floor that is not above its foot.
+
+        They are made as soon as the sides in show every floor, so drones
+        can go in while the rest of the outside is still being flown, or
+        else once all four sides are in. The sides in show every floor when
+        the lowest floor seen is the ground floor, there are two or more,
+        they are evenly spaced, and one more storey on top of the highest
+        comes to the top of the wall, give or take a metre: a floor missed
+        between them, or above them, would break one of those. A floor
+        keeps its number once it has one. A side that comes in later adds
+        its openings, and a floor higher than any yet. A height between two
+        floors, or under the first, is no new floor: its openings go on the
+        floor under them, as any opening does."""
+        if self.site.floors:
+            return                         # a building given with its floors
+        sides = [s for s in SIDES if s in self.facades]
+        every = [o for s in sides for o in self.facades[s]["openings"]]
+        heights = sorted(o[7] for o in every if o[7] is not None)
+        levels = list(self.levels)
+        for z in heights:
             if not levels or z - levels[-1] > LEVEL_GAP:
                 levels.append(z)
+        if not self.levels and len(sides) < len(SIDES) and not _whole(
+                levels, max(self.facades[s]["top"] for s in sides)):
+            return
         self.levels = levels
         self.building.floors = list(range(1, len(levels) + 1))
         self.openings = {f: [] for f in self.building.floors}
@@ -595,28 +633,44 @@ class SarState(ReplicatedState):
 
     # ---- exit route ----
     def exit_mapper(self):
-        """The drone whose word verifies the exit route right now.
+        """The drone whose word verifies the exit route right now, or None
+        while nobody has seen an exit."""
+        return self.mapper
 
-        It is the designated exit mapper while that drone can act and is in
-        the air. If it cannot, the role passes to the lowest-id drone of the
-        same vendor that can. Every peer computes the same answer.
-        """
-        drones = sorted(a for a, r in self.roster.items()
-                        if r["kind"] == "drone")
-        designated = [a for a in drones
-                      if self.roster[a]["role"] == "exit_mapper"]
-        if not designated:
-            return None
-        able = [a for a in drones
-                if self._can_act(a) and a not in self.grounded]
-        for a in designated:
-            if a in able:
-                return a
-        vendor = self.roster[designated[0]]["vendor"]
+    def _found(self, agent, x, y) -> None:
+        """A drone saw an exit. The first to see one is the exit mapper."""
+        if self.mapper_at is None:
+            self.mapper, self.mapper_at = agent, [x, y]
+
+    def _pass_mapper(self) -> None:
+        """A mapper that can no longer act, or has landed, hands the role to
+        the drone that can whose last track is nearest where the exit was
+        seen, nearest by squared distance, ties to the lower id. Drones with
+        no track come after, by id. Every peer does this at the same place
+        in the log, so every peer names the same one."""
+        if self.mapper_at is None:
+            return
+        able = sorted(a for a, r in self.roster.items()
+                      if r["kind"] == "drone" and self._can_act(a) and a not in self.grounded)
+        if self.mapper in able:
+            return
+        x, y = self.mapper_at
+        best = None
         for a in able:
-            if self.roster[a]["vendor"] == vendor:
-                return a
-        return None
+            t = self.tracks.get(a)
+            key = (0, (t[0] - x) ** 2 + (t[1] - y) ** 2, a) if t is not None else (1, 0, a)
+            if best is None or key < best:
+                best = key
+        self.mapper = None if best is None else best[2]
+
+    def _op_exit_spotted(self, agent, rec) -> None:
+        # A drone saw the door out of the building from outside. The first
+        # sighting stands. Only the mapper's exit_portal opens it.
+        at = [rec.get("x"), rec.get("y"), rec.get("ox"), rec.get("oy")]
+        if self._kind(agent) != "drone" or self.exit_spot is not None or not all(_is_num(v) for v in at):
+            return
+        self.exit_spot = at
+        self._found(agent, at[0], at[1])
 
     def _op_exit_found(self, agent, rec) -> None:
         # A drone saw an exit stair door. The first report for a floor
@@ -630,6 +684,7 @@ class SarState(ReplicatedState):
         # (ix, iy) points through the door, into the stair.
         self.exit_seen[floor] = {"sector": sector, "x": at[0], "y": at[1],
                                  "ix": at[2], "iy": at[3], "by": agent}
+        self._found(agent, at[0], at[1])
 
     def _op_exit_segment(self, agent, rec) -> None:
         seg = rec.get("seg")
@@ -754,13 +809,44 @@ class SarState(ReplicatedState):
                 return a
         return None
 
+    def zone_passes(self, agent, zones, way):
+        """True when `agent`, going `way`, may have these stair zones from
+        the robots that hold them: each holder goes the same way and is
+        STAIR_PASS ranks or more behind `agent`, so `agent` is the one in
+        front and the holder follows it out. Zones no other robot holds
+        pass too."""
+        held = {self.zones[z] for z in zones if self.zones.get(z, agent) != agent}
+        if not held:
+            return True
+        if way is None or any(z[0] != "S" for z in zones if self.zones.get(z, agent) != agent):
+            return False
+        have = [self.zone_rank(z) for z, a in self.zones.items() if a == agent and z[0] == "S"]
+        mine = [self.zone_rank(z) for z in zones if z[0] == "S"] + have
+        if not mine:
+            return False
+        for z in zones:
+            # Never one behind where it is already.
+            if have and self.zones.get(z, agent) != agent and (
+                    self.zone_rank(z) > max(have) if way == "down" else self.zone_rank(z) < min(have)):
+                return False
+        for b in sorted(held):
+            if self.zone_way.get(b) != way:
+                return False
+            theirs = [self.zone_rank(z) for z, a in self.zones.items() if a == b and z[0] == "S"]
+            if way == "down" and max(theirs) - max(mine) < STAIR_PASS:
+                return False
+            if way == "up" and min(mine) - min(theirs) < STAIR_PASS:
+                return False
+        return True
+
     def _op_zone_take(self, agent, rec) -> None:
         zones = self._zones(rec.get("zones"))
         clear = self._zones(rec["clear"]) if "clear" in rec else []
         way = rec.get("dir")
         if (self._kind(agent) != "robot" or zones is None or clear is None
                 or not (way is None or way == "up" or way == "down")
-                or any(self.zones.get(z, agent) != agent for z in zones + clear)):
+                or any(self.zones.get(z, agent) != agent for z in clear)
+                or not self.zone_passes(agent, zones, way)):
             return
         if any(z[0] == "S" for z in zones):
             # A robot on the stair keeps to the way it is going, and no
@@ -815,19 +901,20 @@ class SarState(ReplicatedState):
         victim id}.
 
         Free robots in id order are paired with waiting victims in order of
-        distance from the fire exit (floors first, then sector steps from the
-        floor's stair door once a drone has seen it), ties
-        going to the earlier report. Robots wait at staging, so the nearest
-        victim is the same for all of them and the pairing needs no robot
-        positions. A pairing does not promise a safe route yet. The robot
-        waits for one.
+        how few sectors on their way from the fire exit are still to be
+        searched, then of distance from the fire exit (floors first, then
+        sector steps from the floor's stair door once a drone has seen it),
+        ties going to the earlier report. A robot takes up its pairing when
+        it has a safe route, so the victim whose way is searched first is
+        the one it goes for. Robots wait at the exit, so the pairing is the
+        same for all of them and needs no robot positions.
         """
         robots = sorted(a for a, r in self.roster.items()
                         if r["kind"] == "robot" and self._can_act(a)
                         and a not in self.rescue)
-        waiting = [(self._cost(v), i, v["id"])
+        waiting = [(self.route_left(v), self._cost(v), i, v["id"])
                    for i, v in enumerate(self.victims) if self._assignable(v)]
-        return {r: vid for r, (_, _, vid) in zip(robots, sorted(waiting))}
+        return {r: w[-1] for r, w in zip(robots, sorted(waiting))}
 
     def _op_rescue_go(self, agent, rec) -> None:
         vid = rec.get("victim")
@@ -1021,34 +1108,47 @@ class SarState(ReplicatedState):
         avoids solid and hot sectors. Neighbours are tried east, north, west,
         south, so every peer finds the same path.
         """
-        b = self.building
         wanted = set()
         for v in self.victims:
-            if v["status"] not in (REPORTED, CONFIRMED, ASSIGNED):
-                continue
-            floor, col, row = b.parse(v["sector"])
-            start, goal = self.exit_sector(floor), (col, row)
-            if start is None:
-                continue                    # nobody has seen that floor's exit yet
-            parent, queue = {start: None}, [start]
-            while queue and goal not in parent:
-                c, r = queue.pop(0)
-                for dc, dr in ((1, 0), (0, 1), (-1, 0), (0, -1)):
-                    n = (c + dc, r + dr)
-                    if not (0 <= n[0] < b.cols and 0 <= n[1] < b.rows):
-                        continue
-                    sid = b.sector_id(floor, *n)
-                    if n in parent or sid in self.solid or sid in self.hot:
-                        continue
-                    parent[n] = (c, r)
-                    queue.append(n)
-            step = goal if goal in parent else None
-            while step is not None:
-                sid = b.sector_id(floor, *step)
-                if self._open(sid):
-                    wanted.add(sid)
-                step = parent[step]
+            if v["status"] in (REPORTED, CONFIRMED, ASSIGNED):
+                wanted.update(s for s in self._sector_path(v) or () if self._open(s))
         return sorted(wanted)
+
+    def _sector_path(self, v):
+        """The sectors from the exit door of a victim's floor to the
+        victim, by the path priority_sectors() describes, or None when no
+        drone has seen that floor's exit or no path avoids the solid and
+        hot sectors."""
+        b = self.building
+        floor, col, row = b.parse(v["sector"])
+        start, goal = self.exit_sector(floor), (col, row)
+        if start is None:
+            return None
+        parent, queue = {start: None}, [start]
+        while queue and goal not in parent:
+            c, r = queue.pop(0)
+            for dc, dr in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                n = (c + dc, r + dr)
+                if not (0 <= n[0] < b.cols and 0 <= n[1] < b.rows):
+                    continue
+                sid = b.sector_id(floor, *n)
+                if n in parent or sid in self.solid or sid in self.hot:
+                    continue
+                parent[n] = (c, r)
+                queue.append(n)
+        if goal not in parent:
+            return None
+        path, step = [], goal
+        while step is not None:
+            path.append(b.sector_id(floor, *step))
+            step = parent[step]
+        return path[::-1]
+
+    def route_left(self, v):
+        """How many sectors on a victim's path from its floor's exit door
+        are still to be searched. ROUTE_UNKNOWN when there is no path yet."""
+        path = self._sector_path(v)
+        return ROUTE_UNKNOWN if path is None else sum(1 for s in path if self._open(s))
 
     def my_sector(self, me):
         for s, a in self.sector_claims.items():
@@ -1094,6 +1194,16 @@ def facade_key(side, k):
     """The key of a claim on, or a report of, pass k of a side: the side
     alone for the first pass, and the side and the pass for the others."""
     return side if k == 0 else f"{side}{k}"
+
+
+def _whole(levels, top):
+    """True when floor heights `levels`, lowest first, are every floor of a
+    wall `top` metres high: see SarState._levels."""
+    if len(levels) < 2 or levels[0] > GROUND_MOST:
+        return False
+    storey = (levels[-1] - levels[0]) / (len(levels) - 1)
+    return (all(abs(b - a - storey) <= EVEN_MOST for a, b in zip(levels, levels[1:]))
+            and abs(levels[-1] + storey - top) <= GROUND_MOST)
 
 
 def _pass_of(rec):

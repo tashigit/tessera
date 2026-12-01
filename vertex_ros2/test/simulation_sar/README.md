@@ -234,12 +234,20 @@ What the fold decides:
   first can be claimed once the one under it is held or has seen more
   wall above it, so several drones fly one side at once. A side is in when
   its passes are, up to the first that saw no more wall above it. An
-  opening two passes both saw is kept once, as far as either saw it. When
-  all four sides are in, the floors are the distinct
-  floor heights among the openings, lowest first, and each opening belongs
-  to the highest floor that is not above its foot. Until then the phase is
-  `surveying`, there is no sector to claim and no floor to report a victim
-  on. A drone that fails gives its pass back.
+  opening two passes both saw is kept once, as far as either saw it. The
+  floors are the distinct floor heights among the openings, lowest first,
+  and each opening belongs to the highest floor that is not above its foot.
+  They are made as soon as the sides in show every floor, so drones can go
+  in while the rest of the outside is still being flown: the lowest floor
+  seen is the ground floor, there are two or more, they are evenly spaced
+  (within 0.5 m), and one more storey on top of the highest comes to the
+  top of the wall, give or take a metre. A floor missed between the others
+  or above them would break one of those, and then the floors wait for all
+  four sides. A floor keeps its number once it has one. A side that comes
+  in later adds its openings, and any floor higher than those already made.
+  A height between two floors, or under the first, is no new floor. Until
+  there are floors the phase is `surveying`, there is no sector to claim and
+  no floor to report a victim on. A drone that fails gives its pass back.
 - **Tracks.** A drone in the air says where it is, how high, how fast it
   is going which way and the point it is making for, with `track`, about
   three times a second while it moves and once a second while it hovers.
@@ -252,20 +260,30 @@ What the fold decides:
   A report within 2 m of a known victim on the same floor is a second
   sighting.
 - **Dispatch.** A victim can be assigned on its first report. `assignments()`
-  pairs free robots, in id order, with waiting victims, nearest to the fire
-  exit first: floors first, then sector steps from the floor's stair door
-  once a drone has seen it. A `rescue_go` takes effect only if it matches
-  that pairing.
+  pairs free robots, in id order, with waiting victims: first those with
+  the fewest sectors still to search on the path from their floor's stair
+  door (`route_left`), then the nearest to the fire exit, floors first, then
+  sector steps from the floor's stair door once a drone has seen it. A
+  `rescue_go` takes effect only if it matches that pairing. A robot sends
+  it only once it has a safe route to the victim, so the victim whose way
+  is searched first is the one a free robot takes.
 - **Finding the exit.** Nobody is told where the exit is. A drone that sees
-  an exit stair door says so with `exit_found`. The first report for a floor
-  stands. It opens nothing. It tells the exit mapper where to go.
+  the door out of the building from outside says so with `exit_spotted`,
+  and one that sees an exit stair door inside says so with `exit_found`.
+  The first sighting of the door out stands, and so does the first report
+  of each floor's stair door. Neither opens anything.
+- **Who maps the exit.** Nobody is the exit mapper until a drone has seen
+  an exit. The first drone to see one, by either record, takes the role.
+  If it can no longer act or has landed, the role passes to the drone
+  that can whose last track is nearest where the exit was seen, ties to
+  the lower id, and drones with no track after those with one. The role
+  stays with whoever has it, even when the first one comes back.
 - **Exit route.** Only the current exit mapper's word verifies the route,
   and its records carry where things are. `exit_segment` verifies one flight
   and gives its storey, how many segments that storey has, and its shape.
   `exit_door` gives a floor's stair door and its position. `exit_portal`
   gives the door out of the building. Any agent can block a segment until
-  the mapper verifies it again. If the mapper cannot act, the role passes
-  to the lowest-id drone of its vendor that can.
+  the mapper verifies it again.
 - **When the exit is usable.** `exit_usable(floor)` is true when the door
   out is known, every segment of every storey below that floor is verified
   and not blocked, and the floor's stair door is open and placed. A storey
@@ -280,7 +298,12 @@ What the fold decides:
 - **Robots never meet head on in the stair.** A take on the stair says
   which way the robot is going, `up` or `down`. Two robots going the same
   way share the stair, each in zones of its own, so the second follows the
-  first a flight behind. Two going opposite ways share it only while they
+  first a flight behind. The one in front goes first, whoever asked first:
+  a take is granted over zones that a robot going the same way holds when
+  that one is three zones or more behind (`STAIR_PASS`). A robot at the
+  second floor's door does not wait for one coming down from the third
+  that has the stair below it. That one stops short of what it lost and
+  follows. Two going opposite ways share it only while they
   walk apart: a take is refused when a robot coming the other way holds a
   zone further along. A robot waiting on a floor to come down starts as
   soon as one climbing past is above it. A take may also name zones that
@@ -299,7 +322,9 @@ What the fold decides:
   zones, and the sectors it marked searched or solid return to the frontier.
   A victim a robot held goes back to the queue. Its finds stay.
 - **Priority.** Open sectors between a floor's exit door and a waiting
-  victim are searched first, once a drone has seen that door.
+  victim are searched first, once a drone has seen that door. The fold's
+  path is over the sector grid, with no walls in it. A drone uses the team
+  map where it can (section 7, step 8).
 
 The records, by what they are for:
 
@@ -310,6 +335,7 @@ The records, by what they are for:
 | `track` | A drone's position, height, velocity and the point it is making for |
 | `sector_claim`, `sector_searched`, `sector_solid`, `sector_release`, `floor_transit` | The search |
 | `victim_reported`, `victim_seen` | Finds |
+| `exit_spotted` | A drone saw the door out of the building from outside |
 | `exit_found` | A drone saw an exit stair door |
 | `exit_segment`, `exit_door`, `exit_portal` | The exit mapper's word on the route |
 | `exit_blocked`, `segment_traversed` | Any agent blocks a segment. A robot says it walked one |
@@ -331,8 +357,8 @@ Limits of the fold as it stands:
   footprint the team is given.
 
 - **Assignment ignores robot positions.** The log carries no poses, so the
-  pairing ranks victims by distance from the fire exit and takes robots in
-  id order.
+  pairing ranks victims by how much of their way is still to search and by
+  distance from the fire exit, and takes robots in id order.
 - **A robot's hazard report is taken at its word.** The rule is "the robot
   standing in the sector", but the fold does not know where a robot stands.
 - **A zone is a name in the fold, not a place.** The fold records who holds
@@ -352,7 +378,7 @@ Limits of the fold as it stands:
  ┌──────────────────────────┐          ┌─────────────────────────────────────────────────────┐
  │ plaza_stage.wbt          │          │ rosbridge :9090                                     │
  │ sar_stage (supervisor) ◄─┼/sar/world─ sar_world_node   victims, fire, stand-in sensors    │
- │  places the drones, the  │          │   ▲ /sar/pose   │ /sar/sense      ▲ air link (TCP)  │
+ │  places the drones, the ─┼/sar/bodies►  ▲ /sar/pose   │ /sar/sense      ▲ air link (TCP)  │
  │  victims and the fire    │          │   │             ▼                 ▼                 │
  │ sar_spot x2 ─────────────┼/sar/body─► sar_agent x2   g1 g2             sar_drone x6       │
  │  walks each Spot         │          │   │ propose     ▲ ordered log     a1 a2 a3 b1 b2 b3 │
@@ -377,7 +403,7 @@ Limits of the fold as it stands:
 | `nodes/sar_world_node.py` | The world as a ROS node. It also serves the air link, a TCP socket for the drones, and relays what they send to the ROS topics |
 | `sar.launch.py`, `sar_launch_lib.py` | The container-side launch: the world node and the eight agents, in two tiers of one committee |
 | `sar.launch_test.py` | The headless integration test on real Vertex |
-| `controllers/sar_stage/sar_stage.py` | The Webots supervisor that places the drones, the victims and the fire |
+| `controllers/sar_stage/sar_stage.py` | The Webots supervisor that places the drones, the victims and the fire, sends where each drone body really is, and logs drones that come close |
 | `controllers/sar_spot/sar_spot.py` | One ground robot's body in Webots: a Spot that walks the route its brain sends and reports where it is |
 | `controllers/sar_fly/sar_fly.py` | One drone's body in Webots: it flies under physics to where its brain wants it, by the speed of its four propellers |
 | `viewer/sar_viewer.html` | The live 2D viewer |
@@ -387,8 +413,7 @@ committee (f = 2).
 
 | Id | Vendor | Role | Reaches consensus through | Body on the stage |
 |---|---|---|---|---|
-| `a1` | A | Exit mapper | `drone_peer` | DJI Mavic 2 PRO |
-| `a2`, `a3` | A | Searcher | `drone_peer` | DJI Mavic 2 PRO |
+| `a1`, `a2`, `a3` | A | Searcher. The first to see an exit maps it | `drone_peer` | DJI Mavic 2 PRO |
 | `b1`, `b2`, `b3` | B | Searcher | `drone_peer` | Bitcraze Crazyflie |
 | `g1`, `g2` | G | Rescue | Tessera (`vertex_node`) | Boston Dynamics Spot |
 
@@ -408,6 +433,9 @@ message: its pose goes up and what its sensors show comes back.
 
 The pose a drone sends is the position it reckons by its own motion. The
 world keeps where the drone really is and answers its sensors from there.
+In Webots the stage also sends where each drone body really is on
+`/sar/bodies`, and a drone with a satellite fix is told that with its
+sensors (section 7d).
 
 A drone also sends its folded state, a digest of it and the team map up
 the air link. The world node relays them to `/sar/pose`, `/sar/fold`,
@@ -425,13 +453,20 @@ it. A drone is not given its own position either (section 7c).
 **How a mission goes.**
 
 1. Every agent says `hello` and starts its health beacon.
-2. The five searchers survey the outside. Each claims one pass of one
-   side of the outline, a height, flies round to it, and flies along it
-   with its range sensor turned on its side. It reports the openings it
-   found and the floor heights it saw through them, and takes the next
-   open pass. The side against the other wing cannot be flown and is
-   reported as such. When the four sides are in, every agent has the same
-   floors and the same openings. This takes about 85 s.
+2. All six drones survey the outside. Each claims one pass of one side of
+   the outline, a height, flies round to it, and flies along it with its
+   range sensor turned on its side. Its first pass is in its vendor's
+   band: vendor A's three Mavics fly the lowest pass, at the height of the
+   first floor, and look for the exit, and vendor B's three Crazyflies
+   climb to the second floor and fly the passes from there up. After that
+   a drone takes whichever pass is open. It reports the openings it found
+   and the floor heights it saw through them. The side against the other
+   wing cannot be flown and is reported as such. As soon as the sides in
+   show every floor (section 6), every agent has the same floors and the
+   openings found so far. On this building that is the south side, about
+   50 s in. The drones flying the rest of the outside finish their passes
+   and take the next ones while there are passes for them. The others go in
+   at once.
 3. The searchers deal themselves round the floors by id, two to a floor
    at most. Each flies round the outside to the widest opening on its
    floor and goes in through it, one at a time. From the moment they take
@@ -444,33 +479,59 @@ it. A drone is not given its own position either (section 7c).
    reports the sector searched. A sector it cannot get into at all is
    reported solid. Searchers keep out of the exit stair, which is the
    mapper's to fly.
-6. The exit mapper waits at staging, "standing by for an exit". A drone
-   whose camera shows an exit stair door proposes `exit_found`, once per
-   floor. The mapper then flies to that door on the map and goes into the
-   stair. It waits for a door below the top floor: from the top landing
-   only one flight shows, and it takes two to find the well between them.
+6. The drone flying the lowest pass of the east side sees the door out
+   of the building at the foot of the exit stair, about 30 s in, and
+   proposes `exit_spotted`. Being first, it is the exit mapper, and it
+   verifies the door out with `exit_portal` at once. It finishes its part
+   of the survey. When the floors are in it flies round to the door out
+   and in through it, at the height of the first floor, into the foot of
+   the stair. If nobody sees the door out, the first drone to see an exit
+   stair door inside (`exit_found`) is the mapper. It flies to that door
+   on the map and goes into the stair, waiting for a door below the top
+   floor: from the top landing only one flight shows, and it takes two to
+   find the well between them.
 7. The mapper maps the stair from the ground to the top: each flight, each
    floor's stair door with its position, and the door out of the building.
    It says a flight or a door again when it has seen it enough times from
-   inside the stair to place it better. Then it stays at the top of the
-   well and watches. When every sector is searched and every victim is
+   inside the stair to place it better. Then it keeps watch on the stair:
+   it flies the open well between the flights from the top to the ground
+   and back, clear of the treads the robots walk, and stops 5 s level with
+   each floor's landing. Every flight and stair door passes in front of its
+   camera again, so what it says of them stays current. When every sector is searched and every victim is
    out, it flies down the well, out by the door at the foot of the stair,
    and back to the pad.
-8. A drone that sees a victim reports it at once. The fold pairs the victim
-   with a free robot, and searchers on that floor turn to the sectors
-   between the exit door and the victim.
-9. The robot waits at staging until the exit is mapped to its victim's
-   floor and a route exists on the team map through sectors that are done
-   (searched or solid) and not hot. Then it sets off at once, round the
-   outside to a gate short of the door out, clear of the way out. A robot
-   walking in just behind the other keeps 2.5 m back from it. A robot
+8. A drone that sees a victim reports it at once. Searchers turn to the
+   sectors a robot will walk through to reach it: the shortest walk on the
+   team map from the floor's stair door to the victim, through ground seen
+   free or not seen at all, with a robot's room round it and the hot
+   sectors closed. Until the map leads there, the fold's path stands in for
+   it. A floor with such sectors counts for ten times its other work when a
+   drone picks a floor, and a drone on a floor with none goes to one that
+   has them, if there is room there. Only as many go as there is room for,
+   the drones on the nearest floors first, by id, so every drone reckons
+   the same ones.
+9. The moment the door out is verified, both robots walk round the
+   outside to their places by it, short of the door and clear of the way
+   out, side by side, so either can go in first. They wait there,
+   listening for victims. A robot takes up the victim the fold pairs it
+   with only when the exit is mapped to that victim's floor and a route
+   exists on the team map through sectors that are done (searched or solid)
+   and not hot. It goes in at once. No robot goes inside before that. A robot walking in just behind the other
+   keeps 2.5 m back from it, and passes one standing off to the side. A robot
    coming back from the ground floor waits at the stair door there, not in
-   the hall, which is part of the stair.
+   the hall, which is part of the stair. When the mission is over, a robot
+   by the door goes home along the way out, not back along the way in, and
+   the second waits until the first is clear of it. A victim that lies in
+   the exit stair, where a robot fell with it, is reached from the floor's
+   stair doorway.
 10. Near the gate it asks for the stair and the victim's floor. Whoever
-   asks first has it. A robot going the same way as the one in front
-   follows it up. A robot that would meet one coming the other way waits
+   asks first has it, except that of two going the same way the one in
+   front always goes first, and the other follows it, whoever asked first. A robot that would meet one coming the other way waits
    off the stair, at the gate or at its floor's stair door, until that one
-   is past. A robot with a victim comes down before one without goes up.
+   is past. A robot with a victim comes down before one without goes up,
+   unless the one going up is bound for a higher floor and the one with a
+   victim is not in the stair yet: then the one going up climbs past that
+   floor first, and the other waits at its stair door until it is above.
 11. Two robots bound for the same floor share it. The second follows the
    first up without the floor's zone and keeps clear of the first one's way
    back to the stair door: it walks on to its own victim if its way leaves
@@ -583,9 +644,12 @@ entered. The drones find out before anyone goes in.
   open passes from what all of them know: where each drone is, or where
   a busy one will be when its pass is done, how fast each airframe flies
   and climbs, and how far round the building each side is. The split is
-  the one that has the last pass done soonest. So the side furthest
-  round goes to a fast drone, and a drone about to finish next to an
-  open pass keeps it. A drone left out of the split waits where it is
+  the one that flies the most passes at once and, of those, has the last
+  pass done soonest. So the side furthest round goes to a fast drone, and
+  a drone about to finish next to an open pass keeps it. A drone's first
+  pass is in its vendor's band: the lowest pass for vendor A, the passes
+  above it for vendor B. A band with no drone of its vendor left to start
+  in it is open to all. A drone left out of the split waits where it is
   until a pass opens for it. The drones leave the pad a second apart,
   and a drone waits on its pad only while another is over it or about to
   cross it.
@@ -662,6 +726,17 @@ building well enough to give them any. They keep apart as they go, by what
 each one says of itself through the ordered log: where it is, how high,
 how fast it is going which way, and where it is making for.
 
+- **It says where its body is.** In Webots a drone's body flies under
+  physics and trails the place its route has reached, most of all coming
+  down. Outside, where it has a satellite fix, a drone knows where its
+  body really is, and its track says that, not where it means to be. It
+  measures how near the others are from there too. Inside, the body is
+  placed where the route has it, so the two are the same.
+- **Its route waits for its body.** When its body trails its place by more
+  than 1 m in plan or 0.8 m in height, the place holds until the body
+  catches up, and a move off its height for another drone stops where the
+  body is. What a drone says it is doing is what its body does.
+
 - **One rule, the same on every drone.** Two drones are on course to meet
   when they are within 2 m of each other, or their courses bring them
   within 1.2 m in the next 4 s, and they are less than a metre apart in
@@ -675,9 +750,27 @@ how fast it is going which way, and where it is making for.
 - **The other changes height.** It takes the height nearest its own that
   is clear of every drone before it by 0.55 m (0.9 m outside, where the
   bodies fly themselves and wander a little): its own, or 0.7 m below it,
-  or 0.7 m above it (1.3 m outside). It holds where it is until it is that
-  far from them, then flies on under or over. When nothing has been near
-  for 2 s it comes back to its own height.
+  or 0.7 m above it (1.3 m outside). Of those it takes one it can reach
+  without passing through a drone right over or under it, and inside, one
+  that keeps 0.4 m off the floor and 0.8 m under the next floor's level.
+  It holds where it is until it is that far from them, then flies on under
+  or over. When nothing has been near for 2 s it comes back to its own
+  height.
+- **Outside, it steps aside.** Two drones one over the other, one going
+  down and the other up, have no clear height between them: every height
+  the second could take is in the first one's way. Outside, after 3 s held
+  like that, the one that gives way moves 1.8 m level, straight out from
+  the side of the building it is by, and goes on with its route from
+  there. Off a corner it moves out to the south or the north, never west,
+  where the other wing stands.
+- **A pass starts clear.** A drone starts a pass at the end of its side
+  that no other drone is at or making for, and if another drone is making
+  for where it is, it flies to that end level and changes height there. A
+  drone flying a pass that moves off its height to let another by stops
+  along the side until it is back, and keeps nothing its sensor saw more
+  than 0.3 m off that height: from under it, it cannot look down through a
+  window onto the floor behind, and the floor height it reported would be
+  wrong.
 - **Destinations count.** A drone will not fly to a point within a metre
   of where a drone before it is, or is making for. It picks another. A
   drone hovering where one before it is bound for moves out of that one's
@@ -689,14 +782,35 @@ how fast it is going which way, and where it is making for.
   height of its route, never while it is off it. A drone that is leaving
   waits a metre to one side of the opening, so one coming in has the place
   in front to itself.
+- **Up and down away from the wall.** The windows of one floor are often
+  right over those of the next, and a drone by the wall in line with them
+  could be taken to be in one, with no room to move. So a drone just out of
+  an opening that is bound for another height flies straight out to 3 m
+  from the wall first and changes height there, where it gives way like
+  anywhere else. And a drone by an opening that is going up or down at
+  more than 0.3 m/s, or whose next point is at another height, is not in
+  the opening, whatever its height: going through is always level.
+- **No dodging in the gap.** A drone within the wall's thickness of an
+  opening, from 0.4 m out from its face to 0.8 m in, never moves up or down
+  to get out of another's way, whatever its route does next: there is
+  solid right over and under it. And a leg that goes through an opening
+  with no point in it, as one does after backing out of another's way, is
+  still a way through that opening. The drone comes back to its route's
+  height outside and waits there before it goes on.
 - **Off the pad in turn.** The drones leave the staging pad in the order
   of their ids, a second apart, and none goes up while a drone in the air
-  low down is within 1.2 m of its pad or will cross it in the next 3 s. A drone that has landed says so, so the
-  others stop waiting for it.
+  low down is within 1.2 m of its pad, will cross it in the next 3 s, or
+  is within 4 m and bound across it. A drone that has landed says so, so
+  the others stop waiting for it.
 - **Two searchers a floor.** Under a ceiling there is height for two
   drones to pass a third and no more. A drone does not go to a floor that
   already has two searchers on it or bound for it, by their tracks. It
   waits on the staging pad.
+- **Room off the walls.** A route is drawn on the team's map and made
+  straight where it can be, but a straight stretch keeps as far from the
+  walls as its ends do: in the middle of a corridor, half a metre or more.
+  A body that flies itself drifts off its line at a corner, and a line
+  drawn the least clearance off a wall leaves it no room to.
 - **What it costs.** A drone's word is about a second old when another
   acts on it: the time to reach consensus and the time between two tracks.
   The margins above are sized for that.
@@ -704,6 +818,13 @@ how fast it is going which way, and where it is making for.
 A drone whose body comes within 0.2 m of another's has crashed, and so has
 the other. The mission tests fail on it. In the eight test seeds no two
 drones touch.
+
+`sim_local.run(lag=True)` gives each drone a body that trails its place
+the way a Webots body does: it closes on it in about a second, climbs at
+1 m/s and comes down at 0.4 m/s. In Webots the stage logs every time two
+drone bodies come within their propeller spans of each other plus 0.3 m,
+and less than 0.6 m apart in height, as `NEAR`, or `TOUCH` when they
+overlap.
 
 Limits:
 
@@ -750,7 +871,10 @@ it up.
 
 What the mission decides on is still the world model's drone, not the body
 in Webots: the sensors are answered from the model's position, and so are
-the crash checks. The body follows it.
+the crash checks. The body follows it. The stage sends where each body
+really is on `/sar/bodies`, and the world node tells a drone with a
+satellite fix where its body is, so it can say so and wait for it
+(section 7d).
 
 `SAR_STAGE_PLACE=1` in the environment of Webots places every drone body
 all the time, as before they flew.
@@ -854,15 +978,14 @@ container side and start it again.
 
 ### 8.3 What you should see
 
-- **In Webots:** five drones leave the staging pad and fly round the
-  building. One flies the south side, one the east and one the north,
-  each back and forth at three heights. The one sent to the west side
+- **In Webots:** all six drones leave the staging pad and fly round the
+  building. The three Mavics fly low, along the first floor, and the three
+  Crazyflies climb to the second floor and fly the higher passes. The one sent to the west side
   stops at the other wing and hovers. After about 80 s they fly round to
   the south side. Two go in by the entry door and three by the upper
-  windows. The sixth, the exit mapper, stays on the pad until a searcher
-  has seen an exit stair door.
-  Then it flies in, goes to that door, goes down the stair well to the
-  ground, climbs it to the top and stays there until the mission is over.
+  windows. The Mavic that saw the door out on the east side flies round
+  to it, goes in at the foot of the stair, climbs the well to the top and
+  stays there until the mission is over.
   Then it comes down the well, leaves by the fire exit and lands on the pad. Each agent carries a coloured ball: blue for
   vendor A, green for vendor B, orange for a robot. Victims are pink.
 - **The robots in Webots:** a Spot that faces more than about 35 degrees
@@ -879,11 +1002,13 @@ container side and start it again.
   more than a landing's. So it turns where its tail swings over a flight
   or into the doorway, never towards a wall, and it walks along a hall
   nose first. It starts up a flight from a square stand with its feet
-  drawn in. A Spot stays at staging until the exit is
-  mapped to its victim's floor. Then it walks round to the east door,
+  drawn in. Both Spots walk round to the east door as soon as a drone has
+  seen it, about half a minute in, and wait beside each other short of it.
+  A Spot goes in once the exit is mapped to its victim's floor. It
   climbs the stair on its own legs facing up it, and comes back down
   backwards and out, carrying a victim to the pad. A second Spot going the
-  same way follows the first, a flight behind. One that would meet another
+  same way follows the first, a flight behind, and neither stops for the
+  other: coming down, the one nearer the door out goes first. One that would meet another
   head on waits off the stair until that one is past.
 - **After the search:** the searchers do not go home when the last sector
   is searched. A fire does not wait for the rescue, so they go on flying
@@ -959,7 +1084,7 @@ container side and start it again.
   the crash-fault comparison are not modelled.
 - **A robot that dies while carrying a victim** leaves it where the robot
   stopped. The team recovers only if a drone sees the victim there. On the
-  exit stair the mapper, watching from the top of the well, does. The first
+  exit stair the mapper, flying the well up and down, does. The first
   find is then closed as moved, which is not held against its reporter.
 - **The viewer shows each agent's own summary** of its folded state. It
   does not fold `/vertex/event` itself yet, though `viewer/sar_fold.js` can.

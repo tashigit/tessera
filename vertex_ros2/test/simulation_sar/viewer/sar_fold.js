@@ -21,6 +21,7 @@ const DEDUP_RADIUS = 2.0;
 const HOT_HEAT = 2;
 const FALSE_REPORT_LIMIT = 2;
 const STAIR_COST = 4;
+const STAIR_PASS = 3;    // stair zones a robot must be ahead of another going its way to take the stair in front of it
 const MAP_SUB = 30;      // map cells along one side of a sector, 0.1 m each
 const MAP_RUNS = 200;    // most runs of cells one map_patch can carry, per list
 const UNKNOWN = 0, FREE = 1, OCCUPIED = 2;
@@ -29,6 +30,9 @@ const OPENINGS_MOST = 32;  // most openings one facade record can carry
 const PASSES_MOST = 8;     // most passes one side is flown in
 const LEVEL_GAP = 1.0;     // metres; floor heights further apart than this are two floors
 const SILL_MOST = 0.5;     // an opening belongs to the highest floor no more than this above its foot
+const GROUND_MOST = 1.0;   // metres; a floor seen no higher than this is the ground floor
+const EVEN_MOST = 0.5;     // metres two storeys may differ by and the floors still count as evenly spaced
+const ROUTE_UNKNOWN = 999; // sectors left on a way nobody can trace yet: more than any building has
 
 const AGENT = /^[A-Za-z0-9_]{1,32}$/;
 const SECTOR = /^F([0-9]{1,3})-([A-Z])([0-9]{1,3})$/;
@@ -46,6 +50,14 @@ function facadeKey(side, k) { return k === 0 ? side : `${side}${k}`; }
 function passOf(rec) {
   const k = rec.pass === undefined ? 0 : rec.pass;
   return isNum(k) && Number.isInteger(k) && k >= 0 && k < PASSES_MOST ? k : null;
+}
+// True when floor heights `levels`, lowest first, are every floor of a
+// wall `top` metres high: see _levels.
+function whole(levels, top) {
+  if (levels.length < 2 || levels[0] > GROUND_MOST) return false;
+  const storey = (levels[levels.length - 1] - levels[0]) / (levels.length - 1);
+  for (let i = 1; i < levels.length; i++) if (Math.abs(levels[i] - levels[i - 1] - storey) > EVEN_MOST) return false;
+  return Math.abs(levels[levels.length - 1] + storey - top) <= GROUND_MOST;
 }
 // One opening that covers two sightings of it. The floor seen through it
 // is the first sighting's, or the other's if the first saw none.
@@ -141,6 +153,9 @@ class SarFold {
     this.exitSeen = new Map();       // floor -> where a drone saw the stair door
     this.exitDoorAt = new Map();     // floor -> [x, y, ix, iy], (ix, iy) pointing into the stair
     this.exitOut = null;             // [x, y, ox, oy]: the door out, (ox, oy) pointing outside
+    this.exitSpot = null;            // [x, y, ox, oy]: the door out as a drone saw it from outside
+    this.mapper = null;              // the exit mapper
+    this.mapperAt = null;            // [x, y]: where the exit was first seen
     this.exitSegs = new Map();       // segment -> its storey and how many make that storey
     this.exitGeom = new Map();       // segment -> [x0, y0, x1, y1, z0, z1, climbs]
     this.zones = new Map();          // zone -> the robot moving through it
@@ -176,13 +191,20 @@ class SarFold {
 
   // The floors, from the survey: the distinct floor heights seen through
   // the openings, lowest first, and each opening on the highest floor that
-  // is not above its foot.
+  // is not above its foot. Made as soon as the sides in show every floor,
+  // or else once all four are in. A floor keeps its number. A later side
+  // adds its openings and any floor higher than those already made. See
+  // sar_fsm.py.
   _levels() {
-    const every = SIDES.flatMap((s) => this.facades.get(s).openings);
-    const levels = [];
+    if (this.site.floors.length) return;   // a building given with its floors
+    const sides = SIDES.filter((s) => this.facades.has(s));
+    const every = sides.flatMap((s) => this.facades.get(s).openings);
+    const levels = [...this.levels];
     for (const z of every.filter((o) => o[7] !== null).map((o) => o[7]).sort((a, b) => a - b)) {
       if (!levels.length || z - levels[levels.length - 1] > LEVEL_GAP) levels.push(z);
     }
+    if (!this.levels.length && sides.length < SIDES.length &&
+        !whole(levels, Math.max(...sides.map((s) => this.facades.get(s).top)))) return;
     this.levels = levels;
     this.building.floors = levels.map((_, i) => i + 1);
     this.openings = new Map(this.building.floors.map((f) => [f, []]));
@@ -224,6 +246,7 @@ class SarFold {
     else if (this._canAct(agent) && typeof op === "string" && Object.prototype.hasOwnProperty.call(OPS, op)) {
       OPS[op].call(this, agent, rec);
     }
+    this._passMapper();
     this._recomputePhase();
   }
 
@@ -273,15 +296,32 @@ class SarFold {
   }
 
   // ---- exit route ----
-  exitMapper() {
-    const drones = [...this.roster.keys()].filter((a) => this.roster.get(a).kind === "drone").sort();
-    const designated = drones.filter((a) => this.roster.get(a).role === "exit_mapper");
-    if (!designated.length) return null;
-    const able = drones.filter((a) => this._canAct(a) && !this.grounded.has(a));
-    for (const a of designated) if (able.includes(a)) return a;
-    const vendor = this.roster.get(designated[0]).vendor;
-    for (const a of able) if (this.roster.get(a).vendor === vendor) return a;
-    return null;
+  // The drone whose word verifies the exit route, or null while nobody has
+  // seen an exit.
+  exitMapper() { return this.mapper; }
+
+  // A drone saw an exit. The first to see one is the exit mapper.
+  _found(agent, x, y) {
+    if (this.mapperAt === null) { this.mapper = agent; this.mapperAt = [x, y]; }
+  }
+
+  // A mapper that can no longer act, or has landed, hands the role to the
+  // drone that can whose last track is nearest where the exit was seen,
+  // ties to the lower id. Drones with no track come after, by id.
+  _passMapper() {
+    if (this.mapperAt === null) return;
+    const able = [...this.roster.keys()]
+      .filter((a) => this.roster.get(a).kind === "drone" && this._canAct(a) && !this.grounded.has(a)).sort();
+    if (able.includes(this.mapper)) return;
+    const [x, y] = this.mapperAt;
+    let best = null;
+    for (const a of able) {
+      const t = this.tracks.get(a);
+      const key = t !== undefined ? [0, (t[0] - x) ** 2 + (t[1] - y) ** 2, a] : [1, 0, a];
+      if (best === null || key[0] < best[0] || (key[0] === best[0] &&
+          (key[1] < best[1] || (key[1] === best[1] && key[2] < best[2])))) best = key;
+    }
+    this.mapper = best === null ? null : best[2];
   }
 
   // The verified segments between the ground and `floor`, sorted, or null
@@ -353,6 +393,30 @@ class SarFold {
     return null;
   }
 
+  // True when `agent`, going `way`, may have these stair zones from the
+  // robots that hold them: each holder goes the same way and is STAIR_PASS
+  // ranks or more behind `agent`. Zones no other robot holds pass too.
+  zonePasses(agent, zones, way) {
+    const taken = zones.filter((z) => this.zones.has(z) && this.zones.get(z) !== agent);
+    if (!taken.length) return true;
+    if (way === null || taken.some((z) => z[0] !== "S")) return false;
+    const have = [];
+    for (const [z, a] of this.zones) if (a === agent && z[0] === "S") have.push(this.zoneRank(z));
+    const mine = zones.filter((z) => z[0] === "S").map((z) => this.zoneRank(z)).concat(have);
+    if (!mine.length) return false;
+    // Never one behind where it is already.
+    if (have.length && taken.some((z) => way === "down" ? this.zoneRank(z) > Math.max(...have)
+                                                        : this.zoneRank(z) < Math.min(...have))) return false;
+    for (const b of [...new Set(taken.map((z) => this.zones.get(z)))].sort()) {
+      if ((this.zoneWay.has(b) ? this.zoneWay.get(b) : null) !== way) return false;
+      const theirs = [];
+      for (const [z, a] of this.zones) if (a === b && z[0] === "S") theirs.push(this.zoneRank(z));
+      if (way === "down" && Math.max(...theirs) - Math.max(...mine) < STAIR_PASS) return false;
+      if (way === "up" && Math.min(...mine) - Math.min(...theirs) < STAIR_PASS) return false;
+    }
+    return true;
+  }
+
   _zoneWays() {
     const on = new Set();
     for (const [z, a] of this.zones) if (z[0] === "S") on.add(a);
@@ -379,10 +443,12 @@ class SarFold {
       .filter((a) => this.roster.get(a).kind === "robot" && this._canAct(a) && !this.rescue.has(a))
       .sort();
     const waiting = [];
-    this.victims.forEach((v, i) => { if (this._assignable(v)) waiting.push([this._cost(v), i, v.id]); });
-    waiting.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    this.victims.forEach((v, i) => {
+      if (this._assignable(v)) waiting.push([this.routeLeft(v), this._cost(v), i, v.id]);
+    });
+    waiting.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
     const out = new Map();
-    for (let i = 0; i < robots.length && i < waiting.length; i++) out.set(robots[i], waiting[i][2]);
+    for (let i = 0; i < robots.length && i < waiting.length; i++) out.set(robots[i], waiting[i][3]);
     return out;
   }
 
@@ -443,35 +509,52 @@ class SarFold {
   claimableSectors(floor) { return this.openSectors(floor).filter((s) => !this.sectorClaims.has(s)); }
 
   prioritySectors() {
-    const b = this.building, wanted = new Set();
+    const wanted = new Set();
     for (const v of this.victims) {
       if (![REPORTED, CONFIRMED, ASSIGNED].includes(v.status)) continue;
-      const [floor, col, row] = b.parse(v.sector);
-      const start = this.exitSector(floor);
-      if (start === null) continue;    // nobody has seen that floor's exit yet
-      const key = (c, r) => c + "," + r;
-      const goal = key(col, row);
-      const parent = new Map([[key(start[0], start[1]), null]]);
-      const queue = [start];
-      while (queue.length && !parent.has(goal)) {
-        const [c, r] = queue.shift();
-        for (const [dc, dr] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
-          const nc = c + dc, nr = r + dr;
-          if (nc < 0 || nc >= b.cols || nr < 0 || nr >= b.rows) continue;
-          const sid = b.sectorId(floor, nc, nr);
-          if (parent.has(key(nc, nr)) || this.solid.has(sid) || this.hot.has(sid)) continue;
-          parent.set(key(nc, nr), [c, r]);
-          queue.push([nc, nr]);
-        }
-      }
-      let step = parent.has(goal) ? [col, row] : null;
-      while (step !== null) {
-        const sid = b.sectorId(floor, step[0], step[1]);
-        if (this._open(sid)) wanted.add(sid);
-        step = parent.get(key(step[0], step[1]));
-      }
+      for (const sid of this._sectorPath(v) || []) if (this._open(sid)) wanted.add(sid);
     }
     return [...wanted].sort();
+  }
+
+  // The sectors from the exit door of a victim's floor to the victim, or
+  // null when no drone has seen that floor's exit or no path avoids the
+  // solid and hot sectors.
+  _sectorPath(v) {
+    const b = this.building;
+    const [floor, col, row] = b.parse(v.sector);
+    const start = this.exitSector(floor);
+    if (start === null) return null;
+    const key = (c, r) => c + "," + r;
+    const goal = key(col, row);
+    const parent = new Map([[key(start[0], start[1]), null]]);
+    const queue = [start];
+    while (queue.length && !parent.has(goal)) {
+      const [c, r] = queue.shift();
+      for (const [dc, dr] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        const nc = c + dc, nr = r + dr;
+        if (nc < 0 || nc >= b.cols || nr < 0 || nr >= b.rows) continue;
+        const sid = b.sectorId(floor, nc, nr);
+        if (parent.has(key(nc, nr)) || this.solid.has(sid) || this.hot.has(sid)) continue;
+        parent.set(key(nc, nr), [c, r]);
+        queue.push([nc, nr]);
+      }
+    }
+    if (!parent.has(goal)) return null;
+    const path = [];
+    let step = [col, row];
+    while (step !== null) {
+      path.push(b.sectorId(floor, step[0], step[1]));
+      step = parent.get(key(step[0], step[1]));
+    }
+    return path.reverse();
+  }
+
+  // How many sectors on a victim's way from its floor's exit door are
+  // still to be searched, ROUTE_UNKNOWN when there is no way yet.
+  routeLeft(v) {
+    const path = this._sectorPath(v);
+    return path === null ? ROUTE_UNKNOWN : path.filter((s) => this._open(s)).length;
   }
 
   _recomputePhase() {
@@ -527,6 +610,8 @@ class SarFold {
       zone_way: sortedObject(this.zoneWay),
       exit_usable: this.building.floors.filter((f) => this.exitUsable(f)),
       exit_mapper: this.exitMapper(),
+      exit_spot: this.exitSpot === null ? null : this.exitSpot.slice(),
+      exit_found_at: this.mapperAt === null ? null : this.mapperAt.slice(),
       hazards: sortedObject(hazards),
       hot: [...this.hot].sort(),
       rescue: sortedObject(this.rescue),
@@ -616,7 +701,7 @@ const OPS = {
     for (const key of [...this.facadeClaims.keys()]) if (key[0] === side) this.facadeClaims.delete(key);
     this.facades.set(side, { by: parts[0].by, top: Math.max(...parts.map((p) => p.top)),
                              openings: kept });
-    if (!this.building.floors.length && SIDES.every((s) => this.facades.has(s))) this._levels();
+    this._levels();
   },
   sector_claim(agent, rec) {
     const sector = rec.sector;
@@ -680,6 +765,14 @@ const OPS = {
         this.exitSeen.has(floor) || !at.every(isNum)) return;
     // (ix, iy) points through the door, into the stair.
     this.exitSeen.set(floor, { sector, x: at[0], y: at[1], ix: at[2], iy: at[3], by: agent });
+    this._found(agent, at[0], at[1]);
+  },
+  // A drone saw the door out from outside. The first sighting stands.
+  exit_spotted(agent, rec) {
+    const at = [rec.x, rec.y, rec.ox, rec.oy];
+    if (this._kind(agent) !== "drone" || this.exitSpot !== null || !at.every(isNum)) return;
+    this.exitSpot = at;
+    this._found(agent, at[0], at[1]);
   },
   exit_segment(agent, rec) {
     const seg = rec.seg;
@@ -734,7 +827,8 @@ const OPS = {
     const way = rec.dir === undefined ? null : rec.dir;
     if (this._kind(agent) !== "robot" || zones === null || clear === null ||
         !(way === null || way === "up" || way === "down") ||
-        [...zones, ...clear].some((z) => this.zones.has(z) && this.zones.get(z) !== agent)) return;
+        clear.some((z) => this.zones.has(z) && this.zones.get(z) !== agent) ||
+        !this.zonePasses(agent, zones, way)) return;
     if (zones.some((z) => z[0] === "S")) {
       // A robot on the stair keeps to the way it is going, and no robot is
       // let onto it towards one coming the other way.

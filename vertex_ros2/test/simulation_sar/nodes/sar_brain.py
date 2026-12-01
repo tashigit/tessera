@@ -60,6 +60,7 @@ SURVEY_FIRST = 2.4        # height of the first pass along a side
 SURVEY_RISE = 3.3         # and how much higher each pass after it is
 SURVEY_HALF = 3.0         # a pass sees the wall this far above and below it
 SURVEY_BAND = SURVEY_RISE / 2 + 1.5   # a pass keeps what it sees this far above and below it
+PASS_OFF = 0.3            # metres off its pass height beyond which a drone's fans are not used
 END_CLEAR = 1.0           # metres a pass stops short of whatever stands against a side that cannot be flown
 SURVEY_AHEAD = 2          # passes flown above the first before anyone has seen how high the walls go
 AHEAD = 3.0               # a drone outside stops for anything this near in its way
@@ -72,10 +73,24 @@ TRACK_STILL = 1.0         # and a hovering one's
 TRACK_LAG = 0.6           # seconds old a track is taken to be: it is run on that far along its velocity
 APART_LOOK = 4.0          # seconds ahead two drones' courses are compared
 FLOOR_MOST = 2            # searchers on one floor at a time
+ROUTE_FIRST = 10.0        # how much more a sector on a robot's way to a victim counts, choosing a floor
+ROUTE_MOVE = True         # a drone with no such sector on its floor goes to a floor that has them
+GO_WHEN_ROUTED = True     # a robot takes a victim on only once it has a safe route to it
+WAY_FROM_MAP = True       # the sectors searched first are those on a robot's likely walk, from the team map
+PRIORITY_EVERY = 3.0      # seconds between a drone's looks at which sectors those are
+CLIMB_PAST = True         # a robot climbing past a lower floor goes before one there with a victim not yet in the stair
+EARLY_IN = True           # drones with no pass of the survey to fly go in once the floors are known
 LOW_MOST = 0.8            # the lowest a drone outside goes to get out of another's way
+FLOOR_ROOM = 0.4          # and the lowest above a floor, inside
+CEILING_ROOM = 0.8        # metres under the next floor's level it keeps, inside: the slab and room off it
+SIDE_NEAR = 1.5           # metres in plan: a drone before it this near and this close in height is in its way up or down
+SIDE_STEP = 1.8           # metres it moves off to the side, outside, to let that one by
+SIDE_AGAIN = 6.0          # seconds before it steps aside again
+START_CLEAR = 2.0         # metres from another drone, or the point it is making for, a pass does not start or change height
 LAUNCH_GAP = 1.0          # seconds between one drone leaving the pad and the next
 PAD_CLEAR = 1.2           # metres round a drone on the pad that must be clear of drones in the air low down
 PAD_LOOK = 3.0            # seconds ahead a drone in the air is looked at, crossing a pad
+PAD_NEAR = 4.0            # metres from a pad within which a drone bound across it is about to cross it
 LAND_CLEAR = 0.8          # metres round the place it comes through an opening to that must be free of other drones
 GOAL_CLEAR = 1.0          # metres from another drone's place or goal that it will not fly to
 LEAVE_ASIDE = 1.0         # metres to one side of an opening a drone waits to leave by it
@@ -97,6 +112,10 @@ APART_FAR_Z = 1.0         # further apart in height than this and they are nothi
 DODGE = 0.7               # metres up or down a drone moves to let another by, on a floor
 DODGE_OUT = 1.3           # and outside
 DODGE_SPEED = 0.6         # m/s it moves that at
+THROUGH_VZ = 0.3          # m/s up or down beyond which a drone by an opening is not going through it
+LEASH = 1.0               # metres in plan its body may trail its place before the place waits for it
+LEASH_Z = 0.8             # and metres in height: a body climbing at its most trails by about 0.7 m
+LEASH_ABOVE = 1.0         # metres: lower than this it is taking off or landing, and the place does not wait
 # What each airframe can follow, by the first letter of its name: its top
 # speed, the fastest it climbs or comes down, how hard it speeds up and
 # slows down, and how fast it moves off its height to let another by. The
@@ -107,6 +126,7 @@ LAND_SPEED = 0.25         # m/s a drone comes onto the ground at
 AIRFRAME = {"a": (1.5, 1.0, 1.0, DODGE_SPEED),     # Mavic 2 PRO
             "b": (1.0, 0.7, 1.0, 0.4)}             # Crazyflie
 WALL_BAND = (1.6, 1.0)    # metres outside and inside the outline where a drone is passing through the wall
+IN_GAP = (0.4, 0.8)       # metres outside and inside an opening's face that count as in the gap itself, with solid over and under
 TURN_SPEED = 0.3          # the speed a drone carries round a sharp corner
 FACE_APART = 0.085        # metres in front of a mapped wall a hit must be to count as another face
 INTO = 0.04               # how far past a measured range the wall cell is taken to be
@@ -123,16 +143,20 @@ SURE_REACH = 4.0          # metres it may fly from where it was last sure of its
 MATCH_LEAST = 25          # rays that must find a mapped wall for a match to count
 MATCH_GAIN = 0.8          # how much of the offset found it moves by
 STAIRWELL_SPEED = 0.5
+WATCH_STAIR = True        # the mapper keeps flying the stairwell up and down once it is mapped, not hovering at the top
+WATCH_DWELL = 5.0         # seconds it stops at each floor's landing on the way, to look at the door there
 ROBOT_SPEED = 1.0
 ROBOT_INDOOR_SPEED = 0.6  # through doors and round corners
 BAY_CLEAR = 1.6           # metres a robot waiting on a floor keeps from another's way out
-THROUGH_REACH = 3.0       # metres of the other's way out it will walk along, to its own way or to a place to wait
+THROUGH_REACH = 8.0       # metres of the other's way out it will walk along, to its own way or to a place to wait
 BAY_REACH = 7.0           # metres from the stair door within which it must be clear of that way
 TAKE_MOST = 8             # the most zones the fold accepts in one take
 EASE = 4                  # points each way a route's corners are eased over, 0.1 m apart
 STAIR_ENDS = 1.25         # metres past the ends of the flights that are still the stair: its landings
+DOOR_IN = 0.3             # metres back from a stair door's middle a robot stands to see into the stair
 FOLLOW_GAP = 2.5          # metres a robot walking in keeps behind one just in front of it
-GATE_APART = 1.8          # and the next robot waits this far behind it
+FOLLOW_SIDE = 1.0         # and how near its line the one in front must be to count
+GATE_SIDE = 1.5           # and the next robot waits this far beside it, nearer the wall, off the way out
 START_GAP = 6.0           # a robot leaves staging this many seconds after the one in front of it
 GATE_BACK = 2.5           # a robot waits for the stair this far short of the last turn to the door out
 DOOR_THROUGH = 1.15       # a robot goes this far past a stair door before it turns, to be clear of it
@@ -474,11 +498,14 @@ class DroneBrain(Brain):
         self.why = ""                  # what it is holding for, for the logs
         self._clear_at = 0.0           # when it was last on course to meet another drone
         self._over_since = None        # since when it has been held over or under another
+        self._side_at = -1e9           # when it last stepped aside
+        self._felt = None
+        self._prio = (-1e9, [])              # where its body really is, when it is told: (x, y, z)
         self._patrol_at = {}           # sector -> when it was last there keeping watch
         self._trail = []               # the way it has flown on this floor, from where it came in
         self.floor = None              # the floor it is on, None when outside
         self.goal_floor = None
-        self.mode = "map" if self.role == "exit_mapper" else "search"
+        self.mode = "search"           # "map" once it is the exit mapper
         self.hot_seen = set()          # sectors it has felt heat in itself
         self._victim_seq = {}          # world victim -> the seq it reports under
         self._fire_i = 0
@@ -500,6 +527,8 @@ class DroneBrain(Brain):
         self.doors = defaultdict(dict)                    # floor -> door id -> where
         self.flights = {}                                 # stair segment -> its shape
         self._stage = None                                # how far the exit mapping has got
+        self._watch_down = True                           # which way it is flying the stairwell, keeping watch
+        self._watch_at = None                             # when it stopped at a landing, keeping watch
         self._seen_at = {}                                # stair segment or door -> where it has seen it, lately
         # Exploring.
         self._goal = None              # the cell it is flying to
@@ -538,10 +567,24 @@ class DroneBrain(Brain):
     def _outside_to(self, to, z):
         """Waypoints round the outside of the building to the level point
         `to`, at height z, the last of them short of `to` itself."""
-        b, st = self.body, self.state
+        b, st, p = self.body, self.state, self.plan
         shut = self._shut | {s_ for s_, f in st.facades.items() if f["top"] <= 0.0}
-        way = self.plan.around((b.x, b.y), to, shut=shut)
-        return [(b.x, b.y, z, DRONE_SPEED)] + [(x, y, z, OUTSIDE_SPEED, ("ring",)) for x, y in way[:-1]]
+        start = []
+        side = p.side_of(b.x, b.y)
+        if (side is not None and abs(b.z - z) > 0.3
+                and p.inside(b.x, b.y, -(WALL_BAND[0] + 0.4))):
+            # Just out of an opening, by the wall. The openings of the
+            # floors over and under it are in line with it, and a drone
+            # there is taken to be going through one, with no room to get
+            # out of another's way. It flies out from the wall first and
+            # changes height out there, where it gives way like anywhere.
+            look = p.side(side)[2]
+            gap = {"S": -b.y, "N": b.y - p.depth, "W": -b.x, "E": b.x - p.width}[side]
+            out = max(0.0, RING - gap)
+            start = [(b.x - look[0] * out, b.y - look[1] * out, b.z, DRONE_SPEED)]
+        here = start[-1][:2] if start else (b.x, b.y)
+        way = self.plan.around(here, to, shut=shut)
+        return start + [(*here, z, DRONE_SPEED)] + [(x, y, z, OUTSIDE_SPEED, ("ring",)) for x, y in way[:-1]]
 
     def _enter(self, floor):
         out, inn, place = self._gate(floor)
@@ -550,6 +593,22 @@ class DroneBrain(Brain):
         self.goal_floor = floor
         self.status = f"to F{floor}"
         self._again = lambda: self._enter(floor)
+
+    def _in_by_exit(self):
+        """Round the outside to the door out, and in through it at the
+        height of the first floor, into the foot of the exit stair."""
+        st, p = self.state, self.plan
+        x, y, ox, oy = st.exit_out
+        f0 = p.floors[0]
+        z = p.floor_z[f0] + FLY_HEIGHT
+        front = (x + 1.6 * ox, y + 1.6 * oy)
+        self.body.go(self._outside_to(front, z) + [
+            (*front, z, DRONE_SPEED), (x, y, z, STAIRWELL_SPEED),
+            (x - 0.6 * ox, y - 0.6 * oy, z, STAIRWELL_SPEED, ("on", f0)),
+            (x - 1.0 * ox, y - 1.0 * oy, z, STAIRWELL_SPEED, ("map", "hall"))])
+        self.goal_floor = f0
+        self.status = "to the door out"
+        self._again = self._in_by_exit
 
     def _go_home(self):
         h, b = self.home, self.body
@@ -570,6 +629,14 @@ class DroneBrain(Brain):
         for k in range(int(PAD_LOOK / 0.5) + 1):
             if math.hypot(t[0] + t[3] * 0.5 * k - x, t[1] + t[4] * 0.5 * k - y) < PAD_CLEAR:
                 return True
+        # Held still close by, with the place it is bound for across the
+        # pad: it is about to fly over it.
+        if math.hypot(t[0] - x, t[1] - y) < PAD_NEAR:
+            gx, gy = t[6] - t[0], t[7] - t[1]
+            n2 = gx * gx + gy * gy
+            k = 0.0 if n2 < 1e-6 else max(0.0, min(1.0, ((x - t[0]) * gx + (y - t[1]) * gy) / n2))
+            if math.hypot(t[0] + gx * k - x, t[1] + gy * k - y) < PAD_CLEAR:
+                return True
         return False
 
     def _passing_wall(self, x, y, z):
@@ -583,6 +650,33 @@ class DroneBrain(Brain):
                         and z0 - 0.3 <= z <= z1 + 0.3):
                     return True
         return False
+
+    def _in_gap(self, x, y, z):
+        """True in the gap of an opening itself, within the wall's
+        thickness: there is solid right over and under it, whatever its
+        route does next."""
+        for ops in self.state.openings.values():
+            for ox, oy, nx, ny, z0, z1, w in ops:
+                out = (x - ox) * nx + (y - oy) * ny
+                side = abs((y - oy) * nx - (x - ox) * ny)
+                if -IN_GAP[1] <= out <= IN_GAP[0] and side <= w / 2 + 0.3 and z0 - 0.3 <= z <= z1 + 0.3:
+                    return True
+        return False
+
+    def _gap_on(self, x0, y0, x1, y1, z):
+        """Where the leg from (x0, y0) to (x1, y1) at height z goes through
+        an opening's face, or None if it goes through none."""
+        for ops in self.state.openings.values():
+            for ox, oy, nx, ny, z0, z1, w in ops:
+                a = (x0 - ox) * nx + (y0 - oy) * ny
+                c = (x1 - ox) * nx + (y1 - oy) * ny
+                if a * c >= 0 or not z0 - 0.3 <= z <= z1 + 0.3:
+                    continue
+                f = a / (a - c)
+                px, py = x0 + (x1 - x0) * f, y0 + (y1 - y0) * f
+                if abs((py - oy) * nx - (px - ox) * ny) <= w / 2 + 0.3:
+                    return (px, py)
+        return None
 
     def _pass_z(self):
         """How far apart in height two drones have to be to pass. Outside it
@@ -606,9 +700,14 @@ class DroneBrain(Brain):
         start through an opening in the wall while another drone is in it
         or is nearer to it and comes before it."""
         st, b = self.state, self.body
+        # Where it really is. Its body flies itself and trails the place its
+        # route has reached, most of all coming down. The others plan round
+        # what it says, so it says where the body is, and it works out how
+        # near they are from there too.
+        mx, my, mz = self._felt or (b.x, b.y, b.z)
         if dt > 0:
-            self._vel = ((b.x - self._was[0]) / dt, (b.y - self._was[1]) / dt, (b.z - self._was[2]) / dt)
-        self._was = (b.x, b.y, b.z)
+            self._vel = ((mx - self._was[0]) / dt, (my - self._was[1]) / dt, (mz - self._was[2]) / dt)
+        self._was = (mx, my, mz)
         vx, vy, vz = self._vel
         moving = abs(vx) + abs(vy) + abs(vz) > 0.05
         route_now = b.z - b.lift
@@ -621,7 +720,7 @@ class DroneBrain(Brain):
         if (up and now >= self._next_track) or landed:
             self._next_track = now + (TRACK_PERIOD if moving else TRACK_STILL)
             goal = b.path[-1][:3] if b.path else (b.x, b.y, route_now)
-            self.propose({"op": "track", "x": round(b.x, 2), "y": round(b.y, 2), "z": round(b.z, 2),
+            self.propose({"op": "track", "x": round(mx, 2), "y": round(my, 2), "z": round(mz, 2),
                           "vx": round(vx, 2), "vy": round(vy, 2), "vz": round(vz, 2),
                           "gx": round(goal[0], 2), "gy": round(goal[1], 2), "gz": round(goal[2], 2)})
         if b.z <= 0.4:
@@ -635,14 +734,25 @@ class DroneBrain(Brain):
             self.why = "waiting to take off" if b.pause and b.path else ""
             return
         route = b.z - b.lift                       # the height its route is flown at
-        here = self._passing_wall(b.x, b.y, route)
+        # Through an opening a drone flies level. One by the wall going up
+        # or down is not in an opening, whatever is over or under it, and
+        # it gives way like any other.
+        here = (self._passing_wall(b.x, b.y, route) and abs(vz) < THROUGH_VZ
+                and not (b.path and abs(b.path[0][2] - route) > 0.3))
         # The wall it is about to go through, if the next point is in it.
         gate = land = None
         if not here and b.path and self._passing_wall(*b.path[0][:3]):
             gate = b.path[0][:2]
             # Where it comes out the other side.
             land = next((q[:3] for q in b.path if not self._passing_wall(*q[:3])), None)
+        elif not here and b.path:
+            # A leg that goes through an opening with no point in it, as
+            # one does after backing out of the way: the opening is still
+            # its gate.
+            gate = self._gap_on(b.x, b.y, b.path[0][0], b.path[0][1], route)
+            land = b.path[0][:3] if gate is not None else None
         hold, before, taken, why, beside = False, [], [], "", []
+        crossing = None                # the nearest drone before it that it is over or under
         # Straight over its own pad and coming down onto it. The pads are a
         # metre and a half apart and more, so a drone coming down onto its
         # own cannot meet one over another: it gives way only to one over
@@ -659,20 +769,20 @@ class DroneBrain(Brain):
                 continue
             if final and math.hypot(t[0] - self.home[0], t[1] - self.home[1]) >= PAD_OWN:
                 continue
-            there = self._passing_wall(ox, oy, oz)
+            there = self._passing_wall(ox, oy, oz) and abs(t[5]) < THROUGH_VZ
             # It comes before this drone in the order. Every drone does, for one
             # that is out of the search.
             ahead = a < self.me or self.me in st.distrusted or self.me in st.unhealthy
-            dz = oz - b.z
-            rx, ry = ox - b.x, oy - b.y
+            dz = oz - mz
+            rx, ry = ox - mx, oy - my
             d = math.hypot(rx, ry)
-            if math.hypot(t[0] - b.x, t[1] - b.y) < BESIDE:
+            if math.hypot(t[0] - mx, t[1] - my) < BESIDE:
                 # Right over or under it, whichever of them comes first: it
                 # does not move into that drone's height while it is there.
                 beside.append(t[2])
             if gate is not None and abs(oz - route) < 2.0:
                 away = math.hypot(ox - gate[0], oy - gate[1])
-                mine = math.hypot(b.x - gate[0], b.y - gate[1])
+                mine = math.hypot(mx - gate[0], my - gate[1])
                 if there and away < 3.0:
                     hold, why = True, f"{a} in the opening"
                 elif ahead and away < 3.5 and mine < 3.5:
@@ -682,11 +792,14 @@ class DroneBrain(Brain):
                     if any(math.hypot(q[0] - land[0], q[1] - land[1]) < LAND_CLEAR
                            and abs(q[2] - land[2]) < APART_Z for q in spots):
                         hold, why = True, f"{a} is where it would come out"
+            if ahead and math.hypot(t[0] - mx, t[1] - my) < SIDE_NEAR and abs(t[2] - mz) < COLUMN_APART:
+                if crossing is None or math.hypot(t[0] - mx, t[1] - my) < math.hypot(crossing[0] - mx, crossing[1] - my):
+                    crossing = (t[0], t[1])
             if ahead:
                 taken += [(t[0], t[1], t[2]), (t[6], t[7], t[8])]
                 # A drone hovering where one before it is bound for moves
                 # out of that one's height.
-                if math.hypot(t[6] - b.x, t[7] - b.y) < 1.5 and abs(t[8] - route) < APART_FAR_Z + DODGE:
+                if math.hypot(t[6] - mx, t[7] - my) < 1.5 and abs(t[8] - route) < APART_FAR_Z + DODGE:
                     before.append(t[8])
             if abs(oz - route) >= APART_FAR_Z + DODGE or d > 8.0:
                 continue
@@ -726,19 +839,27 @@ class DroneBrain(Brain):
         if why.startswith(("under or over", "giving way to", "no height free")) or why.endswith("too close to pass"):
             self._over_since = self._over_since if self._over_since is not None else now
             wait = OVER_WAIT if why.startswith("under or over") else HELD_WAIT
-            if now - self._over_since > wait and gate is None:
+            # By an opening too, when it is right over or under the other:
+            # that one may be coming down to go through, and it waits out
+            # of its way, not in it.
+            if now - self._over_since > wait and (gate is None or why.startswith("under or over")):
                 before.append(route)
         else:
             self._over_since = None
         # The height nearest its own that is clear of every drone that comes
         # before it: its own, then below, then above.
         fits = [c for c in (0.0, -size, size) if all(abs(route + c - oz) >= self._pass_z() for oz in before)
-                and (self.floor is not None or route + c >= LOW_MOST)]      # and not down at the ground
-        if here or final:
+                and (c == 0.0 or self._room_at(route + c))]      # and not down at the ground, nor up at a ceiling
+        if here or final or self._in_gap(b.x, b.y, route):
             b.lift_to = 0.0                # in an opening there is no room above or below its route, nor over its pad
         elif before:
-            if fits:
-                b.lift_to = b.lift_to if b.lift_to in fits else fits[0]
+            # Of those, one it can move to without passing through a drone
+            # right over or under it.
+            free = [c for c in fits if self._clear_beside(route, c, beside)]
+            if free:
+                b.lift_to = b.lift_to if b.lift_to in free else free[0]
+            elif fits:
+                b.lift_to = b.lift
             else:
                 hold, why = True, "no height free"
             if gate is not None:
@@ -751,14 +872,32 @@ class DroneBrain(Brain):
                 hold, why = True, why or "coming back to its height for the opening"
         elif now - self._clear_at > 2.0:
             b.lift_to = 0.0
-        if beside and abs(b.lift_to - b.lift) > 0.01 and any(
-                (route + b.lift - oz) * (route + b.lift_to - oz) < 0
-                or (abs(route + b.lift_to - oz) < self._pass_z()
-                    and abs(route + b.lift_to - oz) <= abs(route + b.lift - oz)) for oz in beside):
-            # That height is taken by the drone beside it, or the way to it
-            # goes through that drone. A move that takes it further from
-            # the other is always allowed.
+        if not self._clear_beside(route, b.lift_to, beside):
             b.lift_to = b.lift
+        if (hold and crossing is not None and self.floor is None and gate is None and not here
+                and self._over_since is not None and now - self._over_since > OVER_WAIT
+                and now - self._side_at > SIDE_AGAIN):
+            # Outside, held over or under a drone that comes first, and
+            # neither has moved: up and down are both in that one's way. It
+            # moves off to the side, out from the building, and goes on from
+            # there when the way is clear.
+            self._side_at = now
+            self._step_aside(crossing, route)
+            hold, why = False, "stepping aside for a drone over or under it"
+        if not hold and self._sv is not None and self.look is not None and abs(b.lift) > 0.05:
+            # Flying a pass of the survey off its height, out of another's
+            # way. What it would see from there is not what the pass is for:
+            # from under its height it cannot look down through a window
+            # onto the floor behind it. It waits until it is back.
+            hold, why = True, "off the height of its pass"
+        if self._felt is not None and min(mz, b.z) > LEASH_ABOVE:
+            # Its body has fallen behind the place its route has reached.
+            # The place waits for it, height and all, so what it says it
+            # is doing is what the body does.
+            if abs(b.z - mz) > LEASH_Z:
+                b.lift_to = b.lift
+            if not hold and (math.hypot(b.x - mx, b.y - my) > LEASH or abs(b.z - mz) > LEASH_Z):
+                hold, why = True, "waiting for its body to catch up"
         b.pause = hold
         self.why = why if hold else ""
         # A point on a floor that a drone before it is at, or is making
@@ -778,6 +917,42 @@ class DroneBrain(Brain):
                 b.stop()
                 self._goal = None
                 self._next_plan = 0.0
+
+    def _room_at(self, z):
+        """True when it has room to fly at height z where it is: outside,
+        clear of the ground. On a floor, clear of the floor and of the
+        underside of the floor above, which is a slab under the next
+        floor's level."""
+        if self.floor is None:
+            return z >= LOW_MOST
+        p = self.plan
+        z0 = p.floor_z.get(self.floor)
+        if z0 is None:
+            return True
+        return z0 + FLOOR_ROOM <= z <= z0 + (p.storey or 3.0) - CEILING_ROOM
+
+    def _clear_beside(self, route, to, beside):
+        """True when it may move to `to` above its route: that height is not
+        taken by a drone right over or under it, and the way there does not
+        go through one. A move that takes it further from the other is
+        always allowed, and so is staying where it is."""
+        b = self.body
+        if abs(to - b.lift) <= 0.01:
+            return True
+        return not any((route + b.lift - oz) * (route + to - oz) < 0
+                       or (abs(route + to - oz) < self._pass_z()
+                           and abs(route + to - oz) <= abs(route + b.lift - oz)) for oz in beside)
+
+    def _step_aside(self, other, z):
+        """Move SIDE_STEP level and straight out from the side of the
+        building it is by, which is open air, and then carry on with the
+        route it had. Whichever way the drone at `other` is, a step in
+        plan takes them off one over the other."""
+        b, p = self.body, self.plan
+        # Off a corner, out to the south or the north: west is the other wing.
+        side = p.side_of(b.x, b.y) or ("S" if b.y < p.depth / 2 else "N")
+        nx, ny = {"S": (0.0, -1.0), "N": (0.0, 1.0), "E": (1.0, 0.0), "W": (-1.0, 0.0)}[side]
+        b.go([(b.x + SIDE_STEP * nx, b.y + SIDE_STEP * ny, z, DODGE_SPEED)] + list(b.path))
 
     def _ring_side(self):
         """The side of the building the ring leg it is flying runs along."""
@@ -899,6 +1074,21 @@ class DroneBrain(Brain):
                            "x": x, "y": y, "z": z}, now)
         elif self.me not in known["witnesses"]:
             self.ask(("seen", known["id"]), {"op": "victim_seen", "victim": known["id"]}, now)
+
+    def _spot(self, now, sense):
+        """From outside, the camera shows the door out of the building. The
+        first drone to see it says so, and is the exit mapper: it verifies
+        the door out at once, so the robots can make for it."""
+        st = self.state
+        for e in sense.get("exits", ()):
+            if e["kind"] != "out":
+                continue
+            if st.mapper_at is None:
+                self.ask("spot", {"op": "exit_spotted", "x": e["x"], "y": e["y"],
+                                  "ox": e["ox"], "oy": e["oy"]}, now)
+            elif st.exit_mapper() == self.me and st.exit_out is None:
+                self.ask("portal", {"op": "exit_portal", "door": e["id"], "x": e["x"], "y": e["y"],
+                                    "ox": e["ox"], "oy": e["oy"]}, now)
 
     def _report_exit(self, now, sense):
         """Say where the exit is when the camera shows it. Any drone reports
@@ -1318,6 +1508,8 @@ class DroneBrain(Brain):
         self._now = now
         self._report(now, sense)
         self._lie(now)
+        felt = sense.get("body")
+        self._felt = tuple(felt) if felt else None
         if self.floor is not None and not self._passing_wall(b.x, b.y, b.z):
             # The way it has flown on this floor. Where it comes back to a
             # place it has been, the loop is dropped: what is kept is one
@@ -1349,7 +1541,11 @@ class DroneBrain(Brain):
                 self._unsure = 0.0
             if scan["floor"] is not None and self._thick is None and self._unsure <= 2.5:
                 self._measure_wall(scan)
-            if scan["floor"] is None or st.open_sectors() or not st.building.floors:
+            # Flying the stairwell up and down, keeping watch, its sweeps
+            # catch floors and treads from between two levels. It draws
+            # only from a landing, where it stops level.
+            watching = self.mode == "map" and self._stage == "watch" and not self.body.idle
+            if not watching and (scan["floor"] is None or st.open_sectors() or not st.building.floors):
                 self._see(scan, share=self._unsure <= SURE_REACH,
                           firm=sense.get("fix") is not None or self._sat >= FIRM_FIT)
             # With every sector searched the map is finished, and a drone
@@ -1371,7 +1567,8 @@ class DroneBrain(Brain):
                 if self._in_the_way():
                     b.stop()
                     self._retry_at = now + 3.0
-        if not st.building.floors:
+        self._spot(now, sense)
+        if not st.building.floors or self._surveying():
             self._survey(now)
             return
         self._report_exit(now, sense)
@@ -1430,6 +1627,23 @@ class DroneBrain(Brain):
         elif sv["record"] is not None:
             self.ask(("facade", key), sv["record"], now)
 
+    def _surveying(self):
+        """True while this drone still has the outside to fly. The floors
+        come in with the first side that shows the ground floor, and the
+        rest of the outside is still to be flown then. The drones flying it
+        finish their passes, and take the next ones while the split has a
+        pass for them. A drone with none goes in."""
+        st = self.state
+        if all(s_ in st.facades for s_ in SIDES):
+            return False
+        if self._sv is not None or self.me in st.facade_claims.values():
+            return True
+        if not EARLY_IN:
+            return True
+        if self.floor is not None or st.floor_of.get(self.me) or self.mode == "map":
+            return False
+        return self._my_side(self._passes_open()) is not None
+
     def _passes_open(self):
         """The pass of each side that is next to be claimed. A pass above
         the first is open once the one under it is held, but before anyone
@@ -1459,17 +1673,24 @@ class DroneBrain(Brain):
         how fast its airframe flies and climbs, and how far round the
         building each side is. The split is the one that has the last pass
         done soonest, so the side furthest round goes to a fast drone, not
-        to whichever asked first. A drone left out of it stays where it is
-        until a pass opens for it."""
+        to whichever asked first.
+
+        A drone's first pass is in its vendor's band: vendor A's drones fly
+        the lowest pass, at the height of the first floor, where the door
+        out is, and vendor B's fly the passes above it, from the second
+        floor up. After its first pass a drone flies any pass. A band with
+        no drone of its vendor left to fly it is open to all. A drone left
+        out of the split stays where it is until a pass opens for it."""
         st, p = self.state, self.plan
         if not left:
             return None
         holds = {a: k for k, a in st.facade_claims.items()}
         free = []                          # (drone, when it is free, where it is then)
         for i, (a, _, role, cls) in enumerate(FLEET):
-            if (cls is not DroneBrain or role == "exit_mapper"
-                    or a in st.unhealthy or a in st.distrusted or a in st.grounded):
+            if cls is not DroneBrain or a in st.unhealthy or a in st.distrusted or a in st.grounded:
                 continue
+            if EARLY_IN and st.floor_of.get(a) and a not in holds:
+                continue                   # gone in: the outside is for the others
             if a == self.me:
                 at = (self.body.x, self.body.y, self.body.z)
             elif a in st.tracks and st.tracks[a][2] > 0.4:
@@ -1484,6 +1705,14 @@ class DroneBrain(Brain):
                 ready, at = self._pass_left(a, holds[a], at)
             free.append((a, ready, at))
         shut = {s_ for s_, f in st.facades.items() if f["top"] <= 0.0}
+        flown = ({f["by"] for f in st.facade_parts.values()} | {f["by"] for f in st.facades.values()}
+                 | set(holds))
+        vendor = {a: v for a, v, _, _ in FLEET}
+        able = {vendor[a] for a, _, _ in free if a not in flown}
+        band = lambda unit: "A" if unit[1] == 0 else "B"      # noqa: E731
+
+        def fits(a, unit):
+            return a in flown or vendor[a] == band(unit) or band(unit) not in able
 
         def cost(ready, at, a, unit):
             side, k = unit
@@ -1492,17 +1721,29 @@ class DroneBrain(Brain):
             s0, s1, _ = p.side(side)
             up = abs(SURVEY_FIRST + k * SURVEY_RISE - at[2])
             return ready + d / min(OUTSIDE_SPEED, most) + up / climb + math.dist(s0, s1) / min(SURVEY_SPEED, most)
-        costs = {(a, u): cost(ready, at, a, u) for a, ready, at in free for u in left}
-        best = None
-        for who in itertools.permutations([a for a, _, _ in free], min(len(left), len(free))):
-            pick = list(zip(who, left))
-            # The last pass done soonest. Then, of splits that are as quick,
-            # the one that puts the most idle drones to work.
-            score = (max(costs[q] for q in pick), -sum(1 for a, _ in pick if a not in holds),
-                     sum(costs[q] for q in pick), who)
-            if best is None or score < best[0]:
-                best = (score, pick)
-        return next((s_ for a, s_ in best[1] if a == self.me), None)
+        costs = {(a, u): cost(ready, at, a, u) for a, ready, at in free for u in left if fits(a, u)}
+        best = [None]
+
+        def place(i, used, pick):
+            if i == len(left):
+                if not pick:
+                    return
+                # The most passes flown at once. Then the last pass done
+                # soonest. Then, of splits that are as quick, the one that
+                # puts the most idle drones to work.
+                score = (-len(pick), max(costs[q] for q in pick), -sum(1 for a, _ in pick if a not in holds),
+                         sum(costs[q] for q in pick), tuple(a for a, _ in pick))
+                if best[0] is None or score < best[0][0]:
+                    best[0] = (score, list(pick))
+                return
+            place(i + 1, used, pick)
+            for a, _, _ in free:
+                if a not in used and (a, left[i]) in costs:
+                    place(i + 1, used | {a}, pick + [(a, left[i])])
+        place(0, frozenset(), [])
+        if best[0] is None:
+            return None
+        return next((u for a, u in best[0][1] if a == self.me), None)
 
     def _pass_left(self, a, key, at):
         """How long drone a has left of the pass it holds, by its track, and
@@ -1550,11 +1791,27 @@ class DroneBrain(Brain):
         return best
 
     def _survey_start(self):
-        sv, b = self._sv, self.body
+        """Go to one end of its side at the height of its pass. The nearer
+        end, unless another drone is there or making for it. And it climbs
+        or comes down to that height where it is, unless another drone is
+        making for where it is: then it flies there level and changes height
+        at the end."""
+        sv, b, st = self._sv, self.body, self.state
         _, start, end = self._way_to(sv["side"])
+
+        def taken(q):
+            return any(math.dist(q, t[:2]) < START_CLEAR or math.dist(q, t[6:8]) < START_CLEAR
+                       for a, t in st.tracks.items() if a != self.me and a not in st.unhealthy and t[2] > 0.4)
+        if taken(start) and not taken(end):
+            start, end = end, start
         sv["ends"] = [start, end]
         self.look = None
-        b.go(self._outside_to(start, sv["h"]) + [(*start, sv["h"], OUTSIDE_SPEED, ("sv", "start"))])
+        tag = (*start, sv["h"], OUTSIDE_SPEED, ("sv", "start"))
+        if taken((b.x, b.y)):
+            z = b.z - b.lift
+            b.go(self._outside_to(start, z) + [(*start, z, OUTSIDE_SPEED), tag])
+        else:
+            b.go(self._outside_to(start, sv["h"]) + [tag])
         self.status = f"to side {sv['side']}" + (f", pass {sv['pass'] + 1}" if sv["pass"] else "")
         self._again = self._survey_start
 
@@ -1622,6 +1879,8 @@ class DroneBrain(Brain):
         a, e, look = p.side(sv["side"])
         length = math.hypot(e[0] - a[0], e[1] - a[1])
         x, y, z = fan["x"], fan["y"], fan["z"]
+        if abs(z - sv["h"]) > PASS_OFF:
+            return                                              # off its pass height: not what the pass sees
         off = (a[0] - x) * look[0] + (a[1] - y) * look[1]       # how far off the face it is
         along = ((x - a[0]) * (e[0] - a[0]) + (y - a[1]) * (e[1] - a[1])) / length
         if off < 0.5 or not -0.05 <= along <= length + 0.05:
@@ -1707,10 +1966,14 @@ class DroneBrain(Brain):
         if self.goal_floor is None and self.me in searchers:
             # First allocation: deal the searchers round the floors by id.
             return floors[searchers.index(self.me) % len(floors)]
+        route = self._route_work()
         for f in floors:
             n = len(self._candidates(f))
             if not n:
                 continue
+            # A sector on a robot's way to a victim counts for more than
+            # any other: until it is searched the robot cannot set out.
+            n += ROUTE_FIRST * route.get(f, 0)
             # The drones on that floor or bound for it, by what they say of
             # themselves. There is height under a ceiling for two drones to
             # pass a third, and no more, so a floor with two searchers on
@@ -1728,6 +1991,102 @@ class DroneBrain(Brain):
         watch = [(self._on_floor(f), abs(f - (self.goal_floor or f)), f) for f in floors
                  if f == self.floor or 1 + self._on_floor(f) <= FLOOR_MOST]
         return min(watch)[2] if watch else None
+
+    def _priority(self):
+        """The sectors to search first: those a robot will walk through to
+        reach a waiting victim. That is the shortest walk from the floor's
+        stair door to the victim through all the ground not known to be
+        wall, as the team map stands, with a robot's room round it and the
+        hot sectors closed. Where the map leads nowhere yet, the fold's path
+        over the sector grid stands in for it."""
+        st, p = self.state, self.plan
+        if not WAY_FROM_MAP:
+            return st.priority_sectors()
+        if self._now - self._prio[0] < PRIORITY_EVERY:
+            return self._prio[1]
+        out = set()
+        for v in st.victims:
+            if v["status"] not in ("reported", "confirmed", "assigned"):
+                continue
+            path = st._sector_path(v)
+            if path is None:
+                continue                       # nobody has seen that floor's exit yet
+            way = self._robot_way(v)
+            out.update(s_ for s_ in (way if way is not None else path) if st._open(s_))
+        self._prio = (self._now, sorted(out))
+        return self._prio[1]
+
+    def _robot_way(self, v):
+        """The sectors on the shortest walk a robot could make from a
+        victim's floor's stair door to the victim, through ground the team
+        has seen free or not seen at all, or None."""
+        st, p = self.state, self.plan
+        floor = v["floor"]
+        e = st.exit_seen.get(floor)
+        if e is None or floor not in st.map:
+            return None
+        hot = {s_ for s_ in st.hot | self.hot_seen if int(s_[1:s_.index("-")]) == floor}
+        size = p.sector_size / MAP_SUB
+        cells = bytes(st.map[floor]).replace(b"\x00", b"\x01")
+        chart = Chart(cells, st.map_nx, st.map_ny, size, clear=CLEAR,
+                      extent=(math.ceil(p.width / size - 1e-6), math.ceil(p.depth / size - 1e-6)))
+        nx = chart.nx
+        allowed = None
+        if hot:
+            def allowed(c):
+                return p.sector_of(floor, *chart.centre(c)) not in hot
+        goal = chart.start(v["x"], v["y"], reach=12)
+        if goal is None:
+            return None
+        _, came, found = chart.spread(e["x"] - 0.9 * e["ix"], e["y"] - 0.9 * e["iy"],
+                                      allowed=allowed, stop=lambda c: c == goal)
+        if found is None:
+            return None
+        way = {p.sector_of(floor, *chart.centre(c)) for c in self._cells_back(came, found)}
+        way.add(v["sector"])
+        return sorted(way)
+
+    @staticmethod
+    def _cells_back(came, c):
+        out = []
+        while c is not None:
+            out.append(c)
+            c = came[c]
+        return out
+
+    def _route_work(self):
+        """Per floor, how many sectors on a robot's way to a victim nobody
+        holds yet."""
+        st, out = self.state, {}
+        for s_ in self._priority():
+            if s_ not in st.sector_claims and s_ not in self.hot_seen:
+                f = int(s_[1:s_.index("-")])
+                out[f] = out.get(f, 0) + 1
+        return out
+
+    def _route_elsewhere(self, floor):
+        """A floor other than this one with sectors on a robot's way to a
+        victim and room for one more drone, when this floor has none: the
+        floor to go to. Else None."""
+        st = self.state
+        route = self._route_work()
+        if not ROUTE_MOVE or route.get(floor):
+            return None
+        # The drones that could go: searchers on a floor with no such work.
+        # Each drone ranks them the same way, by what the log says, so only
+        # as many go as there is room for, nearest floor first.
+        free = sorted((g, a) for a, g in st.floor_of.items()
+                      if g and not route.get(g) and a not in st.unhealthy and a not in st.distrusted
+                      and a != st.exit_mapper() and st.roster.get(a, {}).get("kind") == "drone")
+        best = None
+        for f, n in sorted(route.items()):
+            room = FLOOR_MOST - self._on_floor(f) - (1 if self.floor == f else 0)
+            if f == floor or room <= 0:
+                continue
+            go = sorted(free, key=lambda ga: (abs(ga[0] - f), ga[1]))[:room]
+            if (floor, self.me) in go and (best is None or n > best[0]):
+                best = (n, f)
+        return best[1] if best else None
 
     def _watching(self):
         """True from the end of the search until the last victim is out."""
@@ -1775,7 +2134,7 @@ class DroneBrain(Brain):
         level = lambda z: z0 <= z < z0 + (p.storey or 3.0) - 0.3
         # Not the exit mapper: it keeps to the stair well, out of the floor's air.
         return sum(1 for a, t in st.tracks.items() if a != self.me and a not in st.unhealthy
-                   and st.roster.get(a, {}).get("role") != "exit_mapper"
+                   and a != st.exit_mapper()
                    and ((p.inside(t[0], t[1]) and level(t[2])) or (p.inside(t[6], t[7]) and level(t[8]))))
 
     def _head(self, chart, came, goal, status):
@@ -1859,7 +2218,12 @@ class DroneBrain(Brain):
         # nobody else holds: the sectors between the exit door and a
         # waiting victim first.
         hot = self.hot_seen | st.hot
-        first = {s_ for s_ in st.priority_sectors() if int(s_[1]) == floor} - hot
+        first = {s_ for s_ in self._priority() if int(s_[1:s_.index("-")]) == floor} - hot
+        if not first and b.idle and self._route_elsewhere(floor) is not None:
+            # A robot is waiting on another floor for its way to be
+            # searched, and nobody here is: that floor is the work.
+            self._leave()
+            return
         open_ = set(st.open_sectors(floor))
         seen = {"others": False}
 
@@ -1934,17 +2298,56 @@ class DroneBrain(Brain):
             return None
         return ((west[2] + east[0]) / 2, (west[1] + west[3] + east[1] + east[3]) / 4)
 
+    def _patrol_stair(self, now, well, ground):
+        """Keep watch on the exit stair while the mission goes on: fly the
+        open well between the flights from the top to the ground and back,
+        and stop a few seconds level with each floor's landing. Every flight
+        and every stair door passes in front of its camera again, so what it
+        says of them stays what is there now. In the well it is clear of
+        the treads the robots walk."""
+        p = self.plan
+        z = self.body.z - self.body.lift
+        top = max(s["z1"] for s in self.flights.values()) + FLY_HEIGHT
+        stops = sorted({round(p.floor_z[f] + FLY_HEIGHT, 2) for f in p.floors
+                        if ground - 0.05 <= p.floor_z[f] + FLY_HEIGHT <= top + 0.05} | {round(top, 2)})
+        if self._watch_at is None:
+            self._watch_at = now               # at a landing: look before going on
+        if now - self._watch_at < WATCH_DWELL:
+            return
+        ahead = [h for h in stops if (h < z - 0.05 if self._watch_down else h > z + 0.05)]
+        if not ahead:
+            self._watch_down = not self._watch_down
+            ahead = [h for h in stops if (h < z - 0.05 if self._watch_down else h > z + 0.05)]
+            if not ahead:
+                return
+        to = max(ahead) if self._watch_down else min(ahead)
+        self.status = f"watching the exit stair, going {'down' if self._watch_down else 'up'}"
+        self._watch_at = None
+        self.body.go([(*well, to, STAIRWELL_SPEED)])
+
     def _map(self, now):
-        """Wait for a searcher to find an exit stair door, fly to it, and map
-        the stair from the ground to the top: every flight, every floor's
-        stair door, and the door out of the building."""
+        """Go into the exit stair and map it from the ground to the top:
+        every flight, every floor's stair door, and the door out of the
+        building. In by the door out when that is known, the way a drone
+        that saw it from outside comes. Otherwise in by a floor, to the
+        stair door a drone found there."""
         st, b, p = self.state, self.body, self.plan
+        # The height of its route. The body may be off it, getting out of
+        # another drone's way, and that is added on top of whatever it is told.
+        z = b.z - b.lift
         if st.my_sector(self.me):
             self.ask("drop", {"op": "sector_release", "sector": st.my_sector(self.me),
                               "reason": "mapper"}, now)
         if not b.idle:
             return
         if self._stage is None:
+            if st.exit_out is not None:
+                if self.floor is None:
+                    self._in_by_exit()
+                elif not st.exit_seen:
+                    self._leave()
+                if self.floor is None or not st.exit_seen:
+                    return
             if not st.exit_seen:
                 self.status = "standing by for an exit"
                 return
@@ -1972,8 +2375,8 @@ class DroneBrain(Brain):
                 self.status = "no way to the exit door yet"
                 return
             self.status = "to the exit stair"
-            b.go(self._fly(chart.route(came, front), b.z)
-                 + [(e["x"] + 0.9 * e["ix"], e["y"] + 0.9 * e["iy"], b.z, STAIRWELL_SPEED, ("map", "hall"))])
+            b.go(self._fly(chart.route(came, front), z)
+                 + [(e["x"] + 0.9 * e["ix"], e["y"] + 0.9 * e["iy"], z, STAIRWELL_SPEED, ("map", "hall"))])
             return
         well = self._well()
         if well is None:
@@ -1982,7 +2385,7 @@ class DroneBrain(Brain):
         ground = p.floor_z[p.floors[0]] + FLY_HEIGHT
         if self._stage == "hall":
             self.status = "mapping the exit stair"
-            b.go([(well[0], b.y, b.z, STAIRWELL_SPEED), (*well, b.z, STAIRWELL_SPEED),
+            b.go([(well[0], b.y, z, STAIRWELL_SPEED), (*well, z, STAIRWELL_SPEED),
                   (*well, ground, STAIRWELL_SPEED, ("map", "bottom"))])
         elif self._stage == "bottom":
             if st.exit_out is None:
@@ -1991,9 +2394,9 @@ class DroneBrain(Brain):
             self._stage = "climb"
         elif self._stage == "climb":
             top = max(s["z1"] for s in self.flights.values()) + FLY_HEIGHT
-            if b.z < top - 0.05:
+            if z < top - 0.05:
                 self.status = "mapping the exit stair"
-                b.go([(*well, min(top, b.z + p.storey / 2), STAIRWELL_SPEED)])
+                b.go([(*well, min(top, z + p.storey / 2), STAIRWELL_SPEED)])
             else:
                 self._stage = "watch"
         elif self._stage == "watch":
@@ -2009,6 +2412,8 @@ class DroneBrain(Brain):
                       (well[0], y - oy, ground, STAIRWELL_SPEED),
                       (x - ox, y - oy, ground, STAIRWELL_SPEED),
                       (x + 1.6 * ox, y + 1.6 * oy, ground, STAIRWELL_SPEED, ("off", "home"))])
+            elif WATCH_STAIR:
+                self._patrol_stair(now, well, ground)
         elif self.floor is not None:
             self.status = "leaving by the exit"
 
@@ -2021,8 +2426,9 @@ class RobotBrain(Brain):
     It sets off as soon as it has a route, and settles the stair with the
     other robot only where they would meet. It walks to a waiting point by
     the door out and asks for the stair there. The fold gives the stair to
-    whoever asks first: a robot going the same way as the one in front
-    follows it a flight behind, and a robot going the other way waits off
+    whoever asks first, except that of two going the same way the one in
+    front has it: the other follows it a flight behind and never stops it.
+    A robot going the other way waits off
     the stair only while the two would meet head on. Once the one climbing
     is above the one coming down, both go on. A robot with a victim comes
     down before one without goes up. Two robots bound for one floor take
@@ -2040,6 +2446,7 @@ class RobotBrain(Brain):
         self._ready_at = None          # when it first had a route for this trip
         self._shared = None            # on a floor another robot has: "bay" or "through"
         self._share_plan = (-1e9, None, None)
+        self._set_out = (-1e9, None, False)
         self._blocked_since = None
         self._following = False        # stopped behind the other robot, outside
         self._upto_was = None
@@ -2071,7 +2478,11 @@ class RobotBrain(Brain):
         mine = sorted(z for z, a in st.zones.items() if a == self.me and z[0] == "S")
         self._trip = None
         if mine:
-            self.ask(("free", tuple(mine)), {"op": "zone_free", "zones": mine}, now, 1.5)
+            # A record carries TAKE_MOST zones at most, and two takes can
+            # hold more than that between them.
+            for k in range(0, len(mine), TAKE_MOST):
+                part = mine[k:k + TAKE_MOST]
+                self.ask(("free", tuple(part)), {"op": "zone_free", "zones": part}, now, 1.5)
             return False
         path = self._stair_path(floor, way)
         lo = self.plan.floors[0]
@@ -2096,13 +2507,25 @@ class RobotBrain(Brain):
         def need(i):
             return parts[i] + (t["floor_zone"] if i == 0 else [])
 
+        # A robot going the same way that is in front of this one can take
+        # the stair ahead of it, and this one then follows it. Stop short
+        # of what it took: a zone ahead of this one, held by a robot going
+        # this way. Zones behind it that a follower took are no matter.
+        held = [st.zone_rank(z) for z, a in st.zones.items() if a == self.me and z[0] == "S"]
+        if held:
+            here = max(held) if t["way"] == "down" else min(held)
+            for i in range(t["got"]):
+                if any(a not in (None, self.me) and st.zone_way.get(a) == t["way"] and z[0] == "S"
+                       and (st.zone_rank(z) < here if t["way"] == "down" else st.zone_rank(z) > here)
+                       for z in need(i) for a in [st.zones.get(z)]):
+                    t["got"] = i
+                    break
         while t["got"] < len(parts) and all(st.zones.get(z) == self.me for z in need(t["got"])):
             t["got"] += 1
-        other = {z: a for z, a in st.zones.items() if a != self.me}
         if t["got"] < len(parts):
             want = []
             for i in range(t["got"], len(parts)):
-                if any(z in other for z in need(i)) or len(want) + len(need(i)) > TAKE_MOST:
+                if len(want) + len(need(i)) > TAKE_MOST or not st.zone_passes(self.me, want + need(i), t["way"]):
                     break
                 want += need(i)
             # Not towards a robot coming the other way. One that is walking
@@ -2119,6 +2542,14 @@ class RobotBrain(Brain):
         st = self.state
         for a, vid in sorted(st.rescue.items()):
             if a != self.me and a not in st.unhealthy and st._victim(vid)["status"] == "reached":
+                if (CLIMB_PAST and st._victim(vid)["floor"] < floor
+                        and not any(z[0] == "S" and w == a for z, w in st.zones.items())):
+                    # Its victim is on a floor below this one's and it is
+                    # not in the stair yet. This one climbs past that floor
+                    # first: the stair is not given to that one while this
+                    # one holds the flights under it, so it waits at its
+                    # door the few seconds until this one is above it.
+                    continue
                 return a
         return None
 
@@ -2272,9 +2703,10 @@ class RobotBrain(Brain):
                         # In the stair on its way down: the floor is free
                         # for a robot that waited on it.
                         free += [z for z in mine if z[0] == "F"]
-        if free:
-            free = sorted(set(free))
-            self.ask(("free", tuple(free)), {"op": "zone_free", "zones": free}, now, 1.5)
+        free = sorted(set(free))
+        for k in range(0, len(free), TAKE_MOST):           # TAKE_MOST zones to a record
+            part = free[k:k + TAKE_MOST]
+            self.ask(("free", tuple(part)), {"op": "zone_free", "zones": part}, now, 1.5)
 
     def _upto(self):
         """How many points of its route it may go to: as far as the foot of
@@ -2307,7 +2739,7 @@ class RobotBrain(Brain):
         b, t = self.body, self._trip
         if self._following:
             return
-        if t is not None and "head" in t and b.upto is not None and self._upto() != b.upto:
+        if t is not None and "head" in t and (b.upto is not None or t["got"] < len(t["parts"])) and self._upto() != b.upto:
             b.upto = self._upto()
 
     def _keep_back(self, sense):
@@ -2316,7 +2748,7 @@ class RobotBrain(Brain):
         front, and goes on when the other has drawn ahead."""
         b = self.body
         ahead = False
-        if self.phase == "approach" and b.path:
+        if self.phase in ("approach", "pre") and b.path:
             hx, hy = b.path[0][0] - b.x, b.path[0][1] - b.y
             n = math.hypot(hx, hy)
             out = self.state.exit_out
@@ -2326,8 +2758,10 @@ class RobotBrain(Brain):
                 # robots that each have the other in front never both stop.
                 nearer = out is None or (math.hypot(o["x"] - out[0], o["y"] - out[1])
                                          < math.hypot(b.x - out[0], b.y - out[1]))
+                # And only one on its line: a robot standing off to one side,
+                # waiting or dead, is passed.
                 if (n > 0.05 and nearer and math.hypot(dx, dy) < FOLLOW_GAP
-                        and (dx * hx + dy * hy) / n > 0.3):
+                        and (dx * hx + dy * hy) / n > 0.3 and abs(dx * hy - dy * hx) / n < FOLLOW_SIDE):
                     ahead = True
         if ahead and not self._following:
             self._following, self._upto_was = True, b.upto
@@ -2480,10 +2914,18 @@ class RobotBrain(Brain):
         if inbound and part != "all":
             a, c = pts[-1], pts[-2]
             run = math.hypot(c[0] - a[0], c[1] - a[1])
-            # Each robot has a place of its own to wait in, one behind the other.
-            mine = sorted(a for a, r in self.state.roster.items() if r["kind"] == "robot").index(self.me)
-            k = min(GATE_BACK + GATE_APART * mine, run) / run
-            gate = (a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k)
+            # Each robot has a place of its own to wait in, side by side, so
+            # either can go in first without passing the other: the one
+            # whose pad is nearer the door out on the way in, the other
+            # beside it nearer the wall. The way out runs further from the
+            # wall than the way in, so neither stands on it.
+            ids = {a: i for i, a in enumerate(FLEET_IDS)}
+            mine = sorted((math.dist(self.plan.staging_point(ids.get(a, 0))[:2], (x, y)), a)
+                          for a, r in self.state.roster.items() if r["kind"] == "robot").index(
+                (math.dist(self.home[:2], (x, y)), self.me))
+            k = min(GATE_BACK, run) / run
+            gate = (a[0] + (c[0] - a[0]) * k - GATE_SIDE * mine * ox,
+                    a[1] + (c[1] - a[1]) * k - GATE_SIDE * mine * oy)
             pts = (pts[:-1] + [gate]) if part == "to_gate" else [gate, a, self._hall()]
         else:
             pts.append(self._hall())
@@ -2520,6 +2962,21 @@ class RobotBrain(Brain):
         """Waypoints by the exit stair from one floor's hall to another's."""
         return [pt for f in self._flights(a, b_) for pt in f["pts"]]
 
+    def _can_set_out(self, vid, now):
+        """True when this robot has a safe route to a victim, so taking it
+        on commits it to nothing it cannot do yet. Until then the victim
+        stays free, and if another's way is searched first, the fold pairs
+        this robot with that one instead."""
+        if not GO_WHEN_ROUTED:
+            return True
+        at, key, ok = self._set_out
+        if key == vid and now - at < 2.0:
+            return ok
+        v = self.state._victim(vid)
+        ok = self._mapped(v["floor"]) and self._floor_leg(v) is not None
+        self._set_out = (now, vid, ok)
+        return ok
+
     def _mapped(self, floor):
         """True when the exit is usable to `floor` and its shape is known."""
         st = self.state
@@ -2531,11 +2988,21 @@ class RobotBrain(Brain):
         x, y, ix, iy = self.state.exit_door_at[floor]
         return (x - DOOR_STAND * ix, y - DOOR_STAND * iy)
 
+    def _victim_leg(self, floor, a, v):
+        """A walk from `a` to a place to stand by a victim. One lying in the
+        exit stair, where a robot fell with it, is reached from the floor's
+        stair doorway: the robot sees it through the door, and nowhere off
+        the stair is it sure to see it from, through the stair's walls."""
+        st = self.state
+        d = st.exit_door_at.get(floor)
+        if d is not None and self._stair_ground(floor, v["x"], v["y"]):
+            return self._leg(floor, a, (d[0] - DOOR_IN * d[2], d[1] - DOOR_IN * d[3]), 0.3)
+        return self._leg(floor, a, (v["x"], v["y"]), 1.6, STAND_OFF)
+
     def _floor_leg(self, v):
         """From the stair door of a victim's floor to the victim, or None."""
         p, floor = self.plan, v["floor"]
-        leg = self._leg(floor, self._door_front(floor) if floor != p.floors[0] else self._hall(),
-                        (v["x"], v["y"]), 1.6, STAND_OFF)
+        leg = self._victim_leg(floor, self._door_front(floor) if floor != p.floors[0] else self._hall(), v)
         if leg is None:
             return None
         z = p.floor_z[floor]
@@ -2639,15 +3106,23 @@ class RobotBrain(Brain):
                 # victim back. Walk out the way it came.
                 self._retreat(now)
                 return
-            if self.phase == "idle":
-                self.status = "staging"
+            if self.phase in ("idle", "pre", "ready"):
                 want = st.assignments().get(self.me)
-                if want is not None:
+                if want is not None and self._can_set_out(want, now):
                     self.ask(("go", want), {"op": "rescue_go", "victim": want}, now)
+                if self.phase == "idle":
+                    self.status = "staging"
+                    self._pre(now, sense)
+                else:
+                    self.status = ("at the exit, listening for victims" if self.phase == "ready"
+                                   else "making for the exit")
+                    if st.phase == "done" and want is None:
+                        # Nobody is left inside: home to its pad, by the way out.
+                        self._home_by_way_out(sense)
             return
         v = st._victim(vid)
         floor = v["floor"]
-        if self.phase == "idle":
+        if self.phase in ("idle", "pre", "ready"):
             self.victim, self.phase = vid, "wait"
             self._ready_at = None
         if self.phase == "wait":
@@ -2662,6 +3137,13 @@ class RobotBrain(Brain):
                 return
             # It has a route, so it goes: as far as the gate by the door.
             way = self._outside_leg(True, "to_gate")
+            if not b.near(self.home[0], self.home[1], 0.5):
+                # It set off for the exit before it had a victim, and is
+                # there or on its way.
+                if b.idle and not b.near(way[-1][0], way[-1][1], 0.3):
+                    b.go([way[-1]])
+                self.phase = "approach"
+                return
             if self._crossed(way[:3], sense) or self._behind(way[-1], sense, now):
                 self.status = f"letting the other robot by, for {vid}"
                 self._next_replan = now + 1.0
@@ -2729,7 +3211,7 @@ class RobotBrain(Brain):
                 # The agreed map can change under a robot. Check the rest of
                 # the way and stop if it is no longer safe.
                 self._next_replan = now + 2.0
-                leg = self._leg(floor, (b.x, b.y), (v["x"], v["y"]), 1.6, STAND_OFF)
+                leg = self._victim_leg(floor, (b.x, b.y), v)
                 if leg is None:
                     b.stop()
                     self.phase = "hold"
@@ -2807,6 +3289,44 @@ class RobotBrain(Brain):
                 self.ask(("out", vid), {"op": "rescue_out", "victim": vid}, now)
             return
 
+    def _home_by_way_out(self, sense):
+        """From by the door out, back to its pad along the way out, the lane
+        a robot coming the other way does not use: onto it at the nearest
+        point, and along it. It waits while another robot is on the first
+        of that way, so two by the door leave one after the other."""
+        b = self.body
+        way = [q[:2] for q in self._outside_leg(False)]
+        best = None
+        for i in range(len(way) - 1):
+            (ax, ay), (cx, cy) = way[i], way[i + 1]
+            dx, dy = cx - ax, cy - ay
+            l2 = dx * dx + dy * dy
+            u = 0.0 if l2 == 0 else min(1.0, max(0.0, ((b.x - ax) * dx + (b.y - ay) * dy) / l2))
+            q = (ax + u * dx, ay + u * dy)
+            d = math.hypot(b.x - q[0], b.y - q[1])
+            if best is None or d < best[0]:
+                best = (d, i, q)
+        _, i, q = best
+        pts = [q] + way[i + 1:]
+        if self._crossed([(b.x, b.y)] + pts[:2], sense):
+            return
+        b.go([(x, y, 0.0, ROBOT_SPEED) for x, y in pts[:-1]] + [(*pts[-1], 0.0, ROBOT_SPEED, ("phase", "idle"))])
+        self.phase = "retreat"
+        self.status = "going home"
+
+    def _pre(self, now, sense):
+        """Once the door out is verified, and while anyone may still be
+        inside, walk to its place by the door and wait there, listening for
+        a victim to be found. One robot sets off after the other."""
+        st, b = self.state, self.body
+        if st.exit_out is None or st.phase == "done" or not b.near(self.home[0], self.home[1], 0.3):
+            return
+        way = self._outside_leg(True, "to_gate")
+        if self._crossed(way[:3], sense) or self._behind(way[-1], sense, now):
+            return
+        b.go(way[:-1] + [(*way[-1], ("phase", "ready"))])
+        self.phase = "pre"
+
     def _retreat(self, now):
         b, p = self.body, self.plan
         self.carrying = None
@@ -2839,7 +3359,7 @@ class RobotBrain(Brain):
 
 # The default fleet: three vendor A drones (a1 is the exit mapper), three
 # vendor B drones and two ground robots.
-FLEET = [("a1", "A", "exit_mapper", DroneBrain), ("a2", "A", "searcher", DroneBrain),
+FLEET = [("a1", "A", "searcher", DroneBrain), ("a2", "A", "searcher", DroneBrain),
          ("a3", "A", "searcher", DroneBrain), ("b1", "B", "searcher", DroneBrain),
          ("b2", "B", "searcher", DroneBrain), ("b3", "B", "searcher", DroneBrain),
          ("g1", "G", "rescue", RobotBrain), ("g2", "G", "rescue", RobotBrain)]

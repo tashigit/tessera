@@ -57,6 +57,10 @@ class WorldNode(Node):
         self._sense_pub = self.create_publisher(String, "/sar/sense", 10)
         self._world_pub = self.create_publisher(String, "/sar/world", 10)
         self.create_subscription(String, "/sar/pose", self._on_pose, 50)
+        # Where the drone bodies flown under physics in Webots really are,
+        # from the stage. With no Webots there is none, and each drone is
+        # where its own motion puts it.
+        self.create_subscription(String, "/sar/bodies", self._on_bodies, 10)
         # The air link. Its threads only fill a queue. Everything is handed
         # on from this node's own timer, so nothing here needs a lock.
         self._relay = {k: self.create_publisher(String, f"/sar/{k}", 50)
@@ -73,6 +77,15 @@ class WorldNode(Node):
     def _on_pose(self, msg):
         pose = json.loads(msg.data)
         self.poses[pose["id"]] = pose
+
+    def _on_bodies(self, msg):
+        try:
+            bodies = json.loads(msg.data)
+        except ValueError:
+            return
+        for a, at in bodies.items():
+            if isinstance(at, list) and len(at) == 3:
+                self.world.bodies[a] = (float(at[0]), float(at[1]), float(at[2]), self.world.t)
 
     def _serve(self, port):
         node = self

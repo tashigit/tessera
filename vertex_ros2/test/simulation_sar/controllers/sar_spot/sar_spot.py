@@ -68,6 +68,9 @@ except ImportError:  # pragma: no cover
 URL = os.environ.get("WEBOTS_ROSBRIDGE_URL", "ws://localhost:9090")
 SHOTS = os.environ.get("SAR_SPOT_SHOTS")
 SHOT_EVERY = float(os.environ.get("SAR_SPOT_SHOT_EVERY", "2"))
+# This body, among any others that report under the same robot's id: two
+# Webots windows open on the stage each walk a robot of their own.
+BODY_ID = os.urandom(4).hex()
 DEBUG = int(os.environ.get("SAR_SPOT_DEBUG", "0"))      # print the pose every this many steps
 
 def _T(key, default):
@@ -1714,7 +1717,7 @@ class Spot:
                 "end": [round(self.mx, 2), round(self.my, 2), round(self.mz, 2)]}
 
     def report(self):
-        return {"id": self.me, "x": round(self.mx, 3), "y": round(self.my, 3),
+        return {"id": self.me, "body": BODY_ID, "x": round(self.mx, 3), "y": round(self.my, 3),
                 "z": round(self.gz, 3), "yaw": round(self.myaw, 3),
                 "seq": self.seq, "done": self.count[self.done - 1] if self.done else 0, "blocked": self.blocked,
                 "falls": self.falls, "carried": self.carried, "seen": self.seen,

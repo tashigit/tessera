@@ -11,7 +11,9 @@ modelled as heat 2, enough to close a sector and keep robots out.
 
 A drone's camera also picks out the exit: an exit stair door or the door
 out of the building, when it is in view, and the flights of the exit stair
-around it while it is inside the stair. Nobody is told where these are.
+around it while it is inside the stair. From outside it sees the door out
+when it is in front of it and within SIGHT_RANGE. Nobody is told where any
+of these are.
 
 A drone also carries a range sensor: one level sweep of LIDAR_RAYS rays out
 to LIDAR_RANGE, cast against the true walls of the floor it is on. A real
@@ -30,7 +32,10 @@ position it works out by dead reckoning, and the world adds to it the
 drift that drone has built up: a random walk that grows with the distance
 flown without a satellite fix. Outside, clear of the walls, a drone gets a
 fix and the world tells it where it is. Inside it gets none, and has to
-find itself on the map. Everything a sensor shows is given from where the
+find itself on the map. In Webots a drone's body flies under physics and
+trails the place its motion gives it. The stage sends where each body
+really is, and a drone with a fix is told that too, height and all, so it
+can say where it really is and wait for a body left behind. Everything a sensor shows is given from where the
 drone really is, in the drone's own frame: ranges, and offsets from itself.
 A drone that flies into something has crashed, and stays where it fell.
 
@@ -63,6 +68,7 @@ MARCH = 0.07             # step of a ray cast through the solid building
 DRIFT = 0.02             # metres of drift, each way, per root metre flown without a fix
 FIX_CLEAR = 0.5          # a drone has a satellite fix this far outside the outline
 FIX_NOISE = 0.01         # metres, each way, on a fix
+BODY_FRESH = 1.0         # seconds a Webots body's position is good for
 DRONE_RADIUS = 0.1       # a drone whose body, this far round its middle, meets a solid has crashed
 
 
@@ -86,6 +92,7 @@ class World:
         self._reckoned = {}              # drone -> the last position it reckoned
         self._noise = {}                 # drone -> its own random stream
         self.crashed = set()
+        self.bodies = {}                 # drone -> (x, y, z, t): its body in Webots, when there is one
         p = self.plan
         self.top = p.floor_z[p.floors[-1]] + p.storey       # the roof
         self.clear = p.truth["clear_height"]
@@ -245,6 +252,10 @@ class World:
         if kind == "drone" and self.fix(x, y):
             rng = self._noise.setdefault(me, random.Random(f"{self.seed}-{me}"))
             out["fix"] = [round(x + rng.gauss(0.0, FIX_NOISE), 4), round(y + rng.gauss(0.0, FIX_NOISE), 4)]
+            body = self.bodies.get(me)
+            if body is not None and self.t - body[3] < BODY_FRESH:
+                out["body"] = [round(body[0] + rng.gauss(0.0, FIX_NOISE), 3),
+                               round(body[1] + rng.gauss(0.0, FIX_NOISE), 3), round(body[2], 3)]
         if kind == "robot":
             out["robots"] = [
                 {"x": o["x"], "y": o["y"], "z": o["z"]} for a, o in sorted((poses or {}).items())
@@ -253,6 +264,7 @@ class World:
         if not inside:
             if kind == "drone":
                 self._outside(me, x, y, z, x - ox, y - oy, pose.get("look"), out)
+                out["exits"] = self._door_out_in_view(x, y, z)
             return out
         rng = SIGHT_RANGE if kind == "drone" else TOUCH_RANGE
         for v in self.victims:
@@ -290,6 +302,25 @@ class World:
                 self._swept[me] = (floor, x, y)
                 out["scan"] = {"floor": floor, "x": round(ox, 4), "y": round(oy, 4),
                                "r": self.sweep(floor, x, y)}
+        return out
+
+    def _door_out_in_view(self, x, y, z):
+        """The door out of the building as a drone's camera shows it from
+        outside, at (x, y, z): in front of the door and within SIGHT_RANGE
+        of its middle."""
+        p, out = self.plan, []
+        f = p.floors[0]
+        for d in p.doors[f].values():
+            if d["kind"] != "exit" or "outside" not in d["joins"]:
+                continue
+            # A unit vector out through the door, away from the building.
+            o = ((0.0, math.copysign(1.0, d["y"] - p.depth / 2)) if d["axis"] == "H"
+                 else (math.copysign(1.0, d["x"] - p.width / 2), 0.0))
+            mid = p.floor_z[f] + (d["sill"] + d["head"]) / 2
+            if ((x - d["x"]) * o[0] + (y - d["y"]) * o[1] > 0.5
+                    and math.dist((x, y, z), (d["x"], d["y"], mid)) <= SIGHT_RANGE):
+                out.append({"kind": "out", "id": d["id"], "dx": round(d["x"] - x, 3),
+                            "dy": round(d["y"] - y, 3), "ox": o[0], "oy": o[1]})
         return out
 
     def _exit_in_view(self, floor, x, y, z):

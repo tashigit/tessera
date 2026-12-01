@@ -3,7 +3,8 @@
 One supervisor moves every actor in worlds/plaza_stage.wbt: the eight agent
 bodies, their markers, the victims and the fire. It reads the scene from
 /sar/world over rosbridge (the world node in the container publishes it) and
-places each node where the scene says it is.
+places each node where the scene says it is. It sends back where each
+drone body really is on /sar/bodies, since those fly themselves.
 
 The drones' motion and all sensing but the ground robots' are computed in
 the container, and Webots shows them in the real building. The drone bodies
@@ -55,6 +56,11 @@ LOST_FAR = 1.5            # metres from its place at which a drone's body counts
 LOST_FOR = 3.0            # and seconds it has to be that far before it is put back
 STEADY_FOR = 1.0          # seconds a body put back is held in its place before it flies on
 CARRY_BACK = 0.4          # a carried victim lies this far back from the middle of the robot
+SPAN = {"a": 0.28, "b": 0.07}   # metres from a drone's middle to its propeller tips
+TOUCH_Z = 0.15            # metres apart in height within which two bodies that overlap in plan touch
+NEAR_MARGIN = 0.3         # metres past touching in plan that is still a near miss
+NEAR_Z = 0.6              # and metres apart in height
+BODIES_EVERY = 0.1        # seconds between sending where the drone bodies are
 
 
 class Scene:
@@ -83,6 +89,33 @@ class Scene:
                     print(f"sar_stage: lost rosbridge ({e}), retrying", flush=True)
                 self.connected = False
                 time.sleep(2.0)
+
+
+class Bodies:
+    """Sends where every drone body really is on /sar/bodies, for the world
+    node to tell each drone. Its own connection, so a send from the step
+    loop never waits on the scene's."""
+
+    def __init__(self):
+        self.ws = None
+        self.next_try = 0.0
+
+    def send(self, at):
+        if self.ws is None:
+            if time.monotonic() < self.next_try:
+                return
+            try:
+                self.ws = websocket.create_connection(URL, timeout=1)
+                self.ws.send(json.dumps({"op": "advertise", "topic": "/sar/bodies",
+                                         "type": "std_msgs/msg/String"}))
+            except Exception:
+                self.ws, self.next_try = None, time.monotonic() + 2.0
+                return
+        try:
+            self.ws.send(json.dumps({"op": "publish", "topic": "/sar/bodies",
+                                     "msg": {"data": json.dumps(at, separators=(",", ":"))}}))
+        except Exception:
+            self.ws, self.next_try = None, time.monotonic() + 2.0
 
 
 def main():
@@ -119,6 +152,8 @@ def main():
     steady = {}                             # drone -> the time it is held in its place until, after being put back
     held = {}                               # drones whose bodies are being placed
     waiting_said, next_shot, shot_n = False, 0.0, 0
+    near_said = {}                          # pair of drones -> when it was last said they were close
+    sender, next_send = Bodies(), 0.0
 
     while sup.step(step) != -1:
         s = scene.latest
@@ -227,6 +262,29 @@ def main():
                 marks[a].getField("translation").setSFVec3f([at[0], at[1], at[2] + MARK_ABOVE[a[0]]])
                 continue
             marks[a].getField("translation").setSFVec3f([cur[0], cur[1], z + MARK_ABOVE[a[0]]])
+        # Two drone bodies that touch, or nearly do, said out loud with
+        # where each one's mission place was, at most once a second a pair.
+        now = sup.getTime()
+        told = {p["id"]: p for p in s.get("agents", [])}
+        air = [(a, bodies[a].getPosition()) for a in AGENTS if a[0] != "g" and bodies[a] is not None]
+        air = [(a, at) for a, at in air if at[2] > 0.4]
+        for i, (a, pa) in enumerate(air):
+            for c, pc in air[i + 1:]:
+                dh, dz = math.hypot(pa[0] - pc[0], pa[1] - pc[1]), abs(pa[2] - pc[2])
+                if dh < SPAN[a[0]] + SPAN[c[0]] + NEAR_MARGIN and dz < NEAR_Z and now - near_said.get((a, c), -9) > 1.0:
+                    near_said[(a, c)] = now
+                    ta, tc = told.get(a, {}), told.get(c, {})
+                    word = "TOUCH" if dh < SPAN[a[0]] + SPAN[c[0]] and dz < TOUCH_Z else "NEAR"
+                    print(f"sar_stage: {word} {a} {c} t={s.get('t', 0):.1f} plan {dh:.2f} height {dz:.2f} "
+                          f"bodies ({pa[0]:.2f},{pa[1]:.2f},{pa[2]:.2f}) ({pc[0]:.2f},{pc[1]:.2f},{pc[2]:.2f}) "
+                          f"places ({ta.get('x', 0):.2f},{ta.get('y', 0):.2f},{ta.get('z', 0):.2f}) "
+                          f"({tc.get('x', 0):.2f},{tc.get('y', 0):.2f},{tc.get('z', 0):.2f}) "
+                          f"{ta.get('status')}/{tc.get('status')}", flush=True)
+        if now >= next_send:
+            next_send = now + BODIES_EVERY
+            sender.send({a: [round(at[0], 3), round(at[1], 3), round(at[2] - REST_Z[a[0]], 3)]
+                         for a in AGENTS if a[0] != "g" and bodies[a] is not None
+                         for at in (bodies[a].getPosition(),)})
         for node, v in zip(victims, s.get("victims", [])):
             yaw = v.get("yaw", 0.0)
             # A carried victim rides behind the robot's cameras, so the robot

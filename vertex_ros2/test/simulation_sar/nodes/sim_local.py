@@ -13,6 +13,10 @@ about the rules and the brains, with no engine to wait for.
 The world is the real one too (sar_world.World). It is the only thing here
 that reads the floor plan, and it answers each brain's sensors directly,
 with no air link and no ROS topic in between. The bodies are kinematic.
+With `lag` on, each drone also has a body that trails its place the way
+a Webots body flown under physics does: outside the building it closes on
+its place at a limited rate, and comes down slowly. The world tells the
+drone where that body is, as the stage does in Webots.
 
 It does not test the engine, the two tiers, the network or ROS. The launch
 test does that.
@@ -29,7 +33,7 @@ from sar_world import World
 
 
 def run(seed=1, faults=None, victims=3, spread_prob=0.0, max_t=1800.0, dt=0.2,
-        latency=0.4, settle=5.0, on_tick=None):
+        latency=0.4, settle=5.0, on_tick=None, lag=False):
     """Run one mission. Returns a dict with the outcome and the pieces."""
     world = World(seed=seed, victims=victims, spread_prob=spread_prob)
     fleet = make_fleet(faults)
@@ -51,6 +55,10 @@ def run(seed=1, faults=None, victims=3, spread_prob=0.0, max_t=1800.0, dt=0.2,
                     events.append((round(t, 1), f"{v['id']} {v['status']}"))
         poses = {b.me: b.pose() for b in fleet}
         world.step(dt, poses)
+        if lag:
+            for a, at in world.true.items():
+                if a[0] in "ab":
+                    _trail(world, a, at, dt)
         for brain in fleet:
             sense = world.sense(poses[brain.me], brain.kind, poses)
             for rec in brain.tick(t, dt, sense):
@@ -72,6 +80,29 @@ def run(seed=1, faults=None, victims=3, spread_prob=0.0, max_t=1800.0, dt=0.2,
         "converged": all(s == snaps[0] for s in snaps) and snaps[0] == canonical_snapshot(master),
         "state": master, "world": world, "fleet": fleet, "log": log, "events": events,
     }
+
+
+# How a Webots body follows its place, from the live runs: it closes on it
+# in about a second, flies at 2.5 m/s at most, climbs at 1 m/s and comes
+# down at 0.4 m/s. Near and in the building the stage places it.
+TRAIL_TAU, TRAIL_FAST, TRAIL_UP, TRAIL_DOWN, TRAIL_PLACED = 0.8, 2.5, 1.0, 0.4, 1.6
+
+
+def _trail(world, a, at, dt):
+    p = world.plan
+    was = world.bodies.get(a)
+    placed = (-TRAIL_PLACED <= at[0] <= p.width + TRAIL_PLACED
+              and -TRAIL_PLACED <= at[1] <= p.depth + TRAIL_PLACED) or at[2] < 0.5
+    if was is None or placed or a in world.crashed:
+        world.bodies[a] = (*at, world.t)
+        return
+    x, y, z = was[:3]
+    vx, vy = (at[0] - x) / TRAIL_TAU, (at[1] - y) / TRAIL_TAU
+    fast = (vx * vx + vy * vy) ** 0.5
+    if fast > TRAIL_FAST:
+        vx, vy = vx * TRAIL_FAST / fast, vy * TRAIL_FAST / fast
+    vz = max(-TRAIL_DOWN, min(TRAIL_UP, (at[2] - z) / TRAIL_TAU))
+    world.bodies[a] = (x + vx * dt, y + vy * dt, z + vz * dt, world.t)
 
 
 def summary(r):

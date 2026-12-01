@@ -56,6 +56,7 @@ from sar_brain import make_brain  # noqa: E402
 from sar_fsm import MAP_SUB, canonical_snapshot  # noqa: E402
 
 TICK = 0.2
+BODY_LOST = 5.0          # seconds a robot's body may be silent before another is taken on
 
 
 class SarAgent(VertexAgent):
@@ -69,6 +70,7 @@ class SarAgent(VertexAgent):
         self.brain = make_brain(self.me, json.loads(self.get_parameter("faults_json").value))
         self.state = self.brain.state
         self._sense = None
+        self._body, self._body_at, self._others = None, 0.0, set()    # the body that walks for it
         self._t, self._last = 0.0, None
         self._pose_pub = self.create_publisher(String, "/sar/pose", 10)
         self._digest_pub = self.create_publisher(String, "/sar/digest", 50)
@@ -87,9 +89,22 @@ class SarAgent(VertexAgent):
         self._sense = json.loads(msg.data).get(self.me)
 
     def _on_body(self, msg):
+        # One body walks for this robot. A second that reports under its
+        # id, from a second Webots window, is ignored, or the robot would
+        # take each body's progress for its own. Another body is taken on
+        # only once the first has been silent for BODY_LOST seconds.
         report = json.loads(msg.data)
-        if report.get("id") == self.me:
-            self.brain.body.measured(report)
+        if report.get("id") != self.me:
+            return
+        now, src = time.monotonic(), report.get("body")
+        if self._body is not None and src != self._body and now - self._body_at < BODY_LOST:
+            if src not in self._others:
+                self._others.add(src)
+                self.get_logger().warn(f"{self.me}: a second body reports for this robot; "
+                                       "is the stage open in two Webots windows? Ignoring it.")
+            return
+        self._body, self._body_at = src, now
+        self.brain.body.measured(report)
 
     def tick(self):
         wall = time.monotonic()

@@ -21,7 +21,7 @@ from sar_fsm import (DONE, EXTRACTING, PLAZA, SEARCHING, SURVEYING, Building,
                      SarState, canonical_snapshot, decode, encode)
 
 FLEET = [
-    ("a1", "A", "drone", "exit_mapper"),
+    ("a1", "A", "drone", "searcher"),
     ("a2", "A", "drone", "searcher"),
     ("a3", "A", "drone", "searcher"),
     ("b1", "B", "drone", "searcher"),
@@ -56,11 +56,16 @@ SURVEY = [side("a2", "S"), side("a3", "E"), side("b1", "N"), side("b2", "W"),
           facade("b1", "N")]
 
 
-def state(log=(), survey=True, **kw):
-    """A fold with the fleet in its roster and, unless the test is about
-    the survey itself, the survey of the outside already in: three floors."""
+# a1 sees the door out from outside, first, and so maps the exit.
+SPOT = {"op": "exit_spotted", "agent": "a1", "x": 16.6, "y": 11.78, "ox": 1.0, "oy": 0.0}
+
+
+def state(log=(), survey=True, spotted=True, **kw):
+    """A fold with the fleet in its roster, a1 the exit mapper and, unless
+    the test is about the survey itself, the survey of the outside already
+    in: three floors."""
     st = SarState(**kw)
-    for rec in HELLOS + (SURVEY if survey else []) + list(log):
+    for rec in HELLOS + [SPOT] * spotted + (SURVEY if survey else []) + list(log):
         st.apply(rec)
     return st
 
@@ -156,25 +161,62 @@ def test_sector_ids():
 
 # ---- the survey of the outside ----
 
-def test_no_floors_until_every_side_is_in():
+def test_floors_come_with_a_side_that_shows_every_floor():
     st = state(survey=False)
     assert st.phase == SURVEYING and st.building.floors == []
     feed(st, claim("a2", "F1-A1"), report("a2", 1, "F1-A1", 1.0, 1.0))
     assert st.sector_claims == {} and st.victims == [], "a sector on a floor nobody has found"
-    feed(st, *SURVEY[:-1])
+    # The west side shows nothing, so no floors yet.
+    feed(st, *SURVEY[:5])
     assert st.building.floors == [] and st.phase == SURVEYING
-    feed(st, SURVEY[-1])
+    # The south side shows the ground floor and two more, evenly spaced, and
+    # one more storey comes to the top of its wall: that is every floor. The
+    # drones can go in while east and north are still being flown.
+    feed(st, SURVEY[5])
     snap = canonical_snapshot(st)
     assert snap["floors"] == [1, 2, 3] and snap["levels"] == [0.0, 3.0, 6.0]
-    assert snap["phase"] == SEARCHING and snap["facade_claims"] == {}
+    assert snap["phase"] == SEARCHING and snap["facade_claims"] == {"E": "a3", "N": "b1"}
+    assert [len(snap["openings"][f]) for f in ("1", "2", "3")] == [1, 2, 2]
+    assert sorted(st.map) == [1, 2, 3]
+    feed(st, claim("a2", "F3-A1"))
+    assert st.sector_claims == {"F3-A1": "a2"}
+    # A side that comes in later adds its openings to the floors there are.
+    feed(st, *SURVEY[6:])
+    snap = canonical_snapshot(st)
+    assert snap["floors"] == [1, 2, 3] and snap["levels"] == [0.0, 3.0, 6.0]
     # Each opening is on the highest floor not above its foot, the one with
     # no floor seen through it too.
     assert [len(snap["openings"][f]) for f in ("1", "2", "3")] == [2, 2, 2]
     assert snap["openings"]["3"][1] == [11.3, 0.0, 0.0, -1.0, 6.9, 8.4, 1.0]
-    assert sorted(st.map) == [1, 2, 3]
-    feed(st, claim("a2", "F3-A1"))
-    assert st.sector_claims == {"F3-A1": "a2"}
-    print("ok  no_floors_until_every_side_is_in")
+    assert st.sector_claims == {"F3-A1": "a2"}, "a later side took a claim away"
+    print("ok  floors_come_with_a_side_that_shows_every_floor")
+
+
+def test_no_floors_from_a_side_that_misses_one():
+    # The south side shows the ground floor and the third, not the second:
+    # two storeys of 6 m with a 9.6 m wall do not add up, so a floor may be
+    # missing, and the floors wait for all four sides.
+    gap = [o for o in SOUTH if o[7] != 3.0]
+    st = state([side("a2", "S"), facade("a2", "S", gap)], survey=False)
+    assert st.building.floors == [] and st.phase == SURVEYING
+    # Nor from a side that shows one floor alone, or whose top is well
+    # above one more storey on its highest floor.
+    st = state([side("a2", "S"), facade("a2", "S", [o for o in SOUTH if o[7] == 0.0])], survey=False)
+    assert st.building.floors == []
+    st = state([side("a2", "S"), facade("a2", "S", SOUTH, top=12.5)], survey=False)
+    assert st.building.floors == []
+    # With all four in, the floors are made from what was seen.
+    st = state([side("a2", "S"), facade("a2", "S", gap), side("a3", "E"), facade("a3", "E", EAST),
+                side("b1", "N"), facade("b1", "N"), side("b2", "W"), facade("b2", "W", top=0.0)],
+               survey=False)
+    assert st.levels == [0.0, 6.0] and st.building.floors == [1, 2]
+    # A floor between two that have numbers is no new floor.
+    st = state([side("a2", "S"), facade("a2", "S", SOUTH),
+                side("a3", "E"), facade("a3", "E", EAST + [[16.8, 5.0, 1.0, 0.0, 4.6, 6.0, 1.0, 4.5]])],
+               survey=False)
+    assert st.levels == [0.0, 3.0, 6.0] and st.building.floors == [1, 2, 3]
+    assert len(st.openings[2]) == 3
+    print("ok  no_floors_from_a_side_that_misses_one")
 
 
 def test_one_side_per_drone_and_only_the_holder_reports():
@@ -486,17 +528,41 @@ def test_only_the_mapper_verifies_but_anyone_blocks():
     print("ok  mapper_verifies_anyone_blocks")
 
 
-def test_mapper_role_passes_within_the_vendor():
-    st = state([{"op": "rtb", "agent": "a1"}])
-    assert st.exit_mapper() == "a2"
-    feed(st, {"op": "ready", "agent": "a1"})
-    assert st.exit_mapper() == "a1"
-    feed(st, {"op": "health", "agent": "a1", "seq": 1, "ok": False},
-         {"op": "health", "agent": "a2", "seq": 1, "ok": False})
+def track(agent, x, y):
+    return {"op": "track", "agent": agent, "x": x, "y": y, "z": 1.2,
+            "vx": 0.0, "vy": 0.0, "vz": 0.0, "gx": x, "gy": y, "gz": 1.2}
+
+
+def test_the_first_to_see_an_exit_maps_it():
+    st = state(spotted=False)
+    assert st.exit_mapper() is None, "a mapper before anyone saw an exit"
+    feed(st, portal())
+    assert st.exit_out is None, "a door out verified with no mapper"
+    feed(st, found("b2", 2))
+    assert st.exit_mapper() == "b2", "the drone that found the stair door does not map it"
+    feed(st, SPOT)
+    assert st.exit_mapper() == "b2", "a later sighting took the role"
+    st = state(spotted=False)
+    feed(st, SPOT, found("b2", 2))
+    assert st.exit_mapper() == "a1" and st.mapper_at == [16.6, 11.78]
+    print("ok  the_first_to_see_an_exit_maps_it")
+
+
+def test_mapper_role_passes_to_the_nearest():
+    # a3 is nearest where the exit was seen, b1 further, a2 has no track.
+    st = state([track("a3", 15.0, 12.0), track("b1", 10.0, 5.0), {"op": "rtb", "agent": "a1"}])
     assert st.exit_mapper() == "a3"
-    feed(st, {"op": "health", "agent": "a3", "seq": 1, "ok": False})
-    assert st.exit_mapper() is None, "the role left vendor A"
-    print("ok  mapper_role_passes_within_the_vendor")
+    feed(st, {"op": "ready", "agent": "a1"})
+    assert st.exit_mapper() == "a3", "the role went back to a1"
+    feed(st, track("b1", 16.0, 11.0), {"op": "health", "agent": "a3", "seq": 1, "ok": False})
+    assert st.exit_mapper() == "b1", "the role did not go to the nearest by its latest track"
+    feed(st, *[{"op": "health", "agent": a, "seq": 1, "ok": False} for a in ("a1", "b1")])
+    assert st.exit_mapper() == "a2", "a drone with no track comes after those with one, by id"
+    feed(st, *[{"op": "health", "agent": a, "seq": 1, "ok": False} for a in ("a2", "b2", "b3")])
+    assert st.exit_mapper() is None
+    feed(st, {"op": "health", "agent": "b3", "seq": 2, "ok": True})
+    assert st.exit_mapper() == "b3", "the role was not taken up again"
+    print("ok  mapper_role_passes_to_the_nearest")
 
 
 # ---- zones ----
@@ -814,7 +880,7 @@ def test_f7_dead_mapper_hands_over():
 def scenario_log():
     """A whole small mission with contention, a fault and a rescue."""
     hz = {"op": "hazard", "agent": "b1", "seq": 1, "sector": "F2-A5", "heat": 3}
-    return HELLOS + SURVEY + [
+    return HELLOS + [SPOT] + SURVEY + [
         found("b2", 2), found("a3", 2, "F2-D4"), *exit_ready(2),
         take("g1", "S1a", "F2"), take("g2", "S1a"),
         claim("a2", "F2-E4"), claim("b1", "F2-E4"),

@@ -170,11 +170,11 @@ def test_f0_the_searchers_keep_watch_until_everyone_is_out():
         if st.building.floors and not st.open_sectors() and st.phase == "extracting":
             seen["samples"] += 1
             seen["watching"] += sum(1 for b in fleet if b.kind == "drone" and b.status.startswith("keeping watch"))
-            if seen["samples"] > 400:                # 80 s in: time for a drone at the pad to be back up
+            if seen["samples"] > 300:                # 60 s in: time for a drone at the pad to be back up
                 seen["home_early"] |= {b.me for b in fleet if b.kind == "drone" and b.status == "home"}
     r = run(seed=1, on_tick=hook, settle=240.0)
     assert summary(r)["all_out"], "not every victim is out"
-    assert seen["samples"] > 400, "the rescue was over as soon as the search was"
+    assert seen["samples"] > 300, "the rescue was over as soon as the search was"
     mean = seen["watching"] / seen["samples"]
     assert mean >= 3.0, f"{mean:.1f} drones keeping watch on average while people were still inside"
     assert not seen["home_early"], f"at the pad with people still inside: {sorted(seen['home_early'])}"
@@ -217,14 +217,14 @@ def test_f2_invented_victims():
 
 
 def test_f3_hidden_victim():
-    # b1 is alone on floor 3 at first and says nothing about what it sees.
+    # b3 is alone on floor 3 at first and says nothing about what it sees.
     # Seed 1 puts two victims there. They are found only once another drone
     # flies the same space, which happens when the other floors run out of
     # work, so the finds are late but they happen.
-    quiet = mission(1, faults={"b1": {"mute": True}})
+    quiet = mission(1, faults={"b3": {"mute": True}})
     honest = mission(1)
     all_rescued(quiet)
-    assert all(v["reporter"] != "b1" for v in quiet["state"].victims)
+    assert all(v["reporter"] != "b3" for v in quiet["state"].victims)
     # What hiding costs is the time to the last find. The finish need not
     # move: the robots take turns on the stair, and that sets it.
     found = [max(t for t, e in r["events"] if e.endswith(" reported")) for r in (quiet, honest)]
@@ -245,12 +245,16 @@ def test_f4_fire_everywhere():
 
 
 def test_f7_dead_mapper():
-    r = mission(1, faults={"a1": {"die_at": 25.0}})
+    # In seed 1, a3 sees the door out first, about 30 s in, and so maps the
+    # exit. It dies soon after. The role passes to the drone nearest where
+    # the exit was seen, and that one maps the stair.
+    r = mission(1, faults={"a3": {"die_at": 40.0}})
     all_rescued(r)
     st = r["state"]
-    assert "a1" in st.unhealthy and st.exit_mapper() == "a2", summary(r)
+    assert st.mapper_at is not None and "a3" in st.unhealthy, summary(r)
+    assert st.exit_mapper() not in (None, "a3"), summary(r)
     assert st.exit_usable(3)
-    print(f"ok  F7 dead mapper: a2 took the stair over, all out at {round(r['done_at'])} s")
+    print(f"ok  F7 dead mapper: {st.exit_mapper()} took the stair over, all out at {round(r['done_at'])} s")
 
 
 def test_dead_robot_before_it_reaches_its_victim():
