@@ -129,9 +129,10 @@ the bounded channel is FIFO, and `Event::transactions()` iterates by index.
 
 ---
 
-## Open gaps (upstream `tashi-vertex`)
+## Open gaps
 
-These can't be fully closed inside this repo; each is small (design §9).
+Each is small (design §9). Items 2 to 4 have upstream support since
+Vertex v0.16.0-rc1; the bridge does not use it yet.
 
 1. **`whitened_signature()`: resolved against v0.14.0.** An earlier
    (pre-0.14.0) build segfaulted in `tv_event_get_whitened_signature`; v0.14.0
@@ -142,16 +143,20 @@ These can't be fully closed inside this repo; each is small (design §9).
 2. **`Transaction` Drop leaks** (§9.1): we allocate immediately before
    send, so we never drop an unsent buffer. A `Drop` calling `tv_free`
    is not a safe fix, because transaction buffers are not `tv_free`-compatible.
-   The real fix needs a dedicated `tv_transaction_free` upstream.
+   The C SDK has had `tv_transaction_free` since v0.16.0-rc1; the Rust SDK
+   does not wrap it yet.
 3. **No `Engine::stop`** (§9.3): teardown drops the `Context` on the engine thread
    after the recv loop exits; a `deactivate → activate` cycle re-creates the engine
    from scratch (verified by `lifecycle_behavior`). Because `recv_message` can't be
    cancelled, an engine that has *stalled* (lost quorum, no more messages) can never
    observe the stop flag, so `deactivate`/`shutdown` waits a bounded
    `ENGINE_STOP_TIMEOUT` (5 s) and then **detaches** the thread rather than hang
-   (reaped at process exit). A healthy engine stops well within the bound. A real
-   `Engine::stop` upstream would make this deterministic.
-4. **`SyncPoint` has no accessors** (§9.2): `VertexSyncPoint.payload` is empty.
+   (reaped at process exit). A healthy engine stops well within the bound.
+   `Engine::stop` is available upstream since v0.16.0-rc1 and completes a pending
+   `recv_message` even after quorum is lost; switching teardown to it makes this
+   deterministic.
+4. **`SyncPoint` accessors** (§9.2): `VertexSyncPoint.payload` is empty. Upstream
+   now exposes `epoch_index`, `is_just_synced` and `is_session_ended`.
 5. **Event timestamp unit** (§9.5): pinned to **nanoseconds** in
    `convert::nanos_to_time`, the single place to change if upstream differs.
 
