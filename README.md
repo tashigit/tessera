@@ -145,7 +145,7 @@ Vertex v0.16.0-rc1; the bridge does not use it yet.
    is not a safe fix, because transaction buffers are not `tv_free`-compatible.
    The C SDK has had `tv_transaction_free` since v0.16.0-rc1; the Rust SDK
    does not wrap it yet.
-3. **No `Engine::stop`** (§9.3): teardown drops the `Context` on the engine thread
+3. **Teardown does not use `Engine::stop`** (§9.3): teardown drops the `Context` on the engine thread
    after the recv loop exits; a `deactivate → activate` cycle re-creates the engine
    from scratch (verified by `lifecycle_behavior`). Because `recv_message` can't be
    cancelled, an engine that has *stalled* (lost quorum, no more messages) can never

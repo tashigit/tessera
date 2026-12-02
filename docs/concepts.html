@@ -310,7 +310,7 @@ source install/setup.bash
 <div class="note warn">On Linux the colcon-installed <code>vertex_node</code> has no rpath to <code>libtashi-vertex.so</code>. Find the library under your build tree and add its directory to <code>LD_LIBRARY_PATH</code> before launching. The harness does this in <code>docker/entrypoint.sh</code> (<code>export_tv_libpath</code>), which is worth copying.</div>
 
 <h2 id="s2"><span class="stepno">Step 2</span>Generate identities and a peers file</h2>
-<p>Every agent needs an Ed25519 keypair and a UDP bind address. The public keys are how peers authenticate each other. I keep them in one JSON file per deployment:</p>
+<p>Every agent needs an ECDSA P-256 keypair and a UDP bind address. The public keys are how peers authenticate each other. I keep them in one JSON file per deployment:</p>
 <div class="code"><span class="lang">json — peers.json</span><button class="copy">Copy</button><pre>
 [
   {<span class="f">"secret"</span>: <span class="s">"&lt;base58&gt;"</span>, <span class="f">"public"</span>: <span class="s">"&lt;base58&gt;"</span>, <span class="f">"addr"</span>: <span class="s">"127.0.0.1:47611"</span>},

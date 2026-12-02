@@ -220,7 +220,7 @@ vcs import src &lt; tessera.repos
 colcon build --packages-up-to vertex_ros2 vertex_fleet --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 </pre></div>
-<p>Each robot needs an identity (an Ed25519 keypair) and a UDP address. For development, the helper writes a ready peers file:</p>
+<p>Each robot needs an identity (an ECDSA P-256 keypair) and a UDP address. For development, the helper writes a ready peers file:</p>
 <div class="code"><span class="lang">shell</span><button class="copy">Copy</button><pre>
 bash src/tessera/vertex_ros2/test/gen_test_keys.sh     <span class="c"># writes peers.json</span>
 </pre></div>
