@@ -18,9 +18,8 @@ What you get:
 
 - ROS 2 Jazzy or Humble (or use the Docker harness below and skip a native install)
 - Rust (stable) and CMake, for building the engine bindings
-- Git access to `tashigit/tessera` (private, so an org membership or a
-  read-scoped PAT). The `tashi-vertex` bindings come from crates.io and need
-  no credentials.
+- Git access to `tashigit/tessera`, which is public. The `tashi-vertex`
+  bindings come from crates.io and need no credentials.
 
 ## 2. Workspace
 
@@ -87,7 +86,7 @@ export LD_LIBRARY_PATH="$(dirname "$(find build install -name 'libtashi-vertex.s
 
 ## 4. First mesh
 
-Every agent needs an Ed25519 keypair and a UDP bind address. Generate
+Every agent needs an ECDSA P-256 keypair and a UDP bind address. Generate
 identities with the helper (adapt `-n` to your fleet size):
 
 ```bash
